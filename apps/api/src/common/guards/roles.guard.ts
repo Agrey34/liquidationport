@@ -44,25 +44,34 @@ export class RolesGuard implements CanActivate {
       userRole = user.role && user.role !== 'authenticated' ? user.role : undefined;
     }
 
+    // SECURITY MANDATE: NEVER check user_metadata.role — it is client-writable
+    // and must never be used for authorization decisions.
+
     const effectiveRoles = userRole ? (roleHierarchy[userRole] ?? [userRole]) : [];
     let hasRole = requiredRoles.some((role) => effectiveRoles.includes(role));
 
-    // 2. Fallback: DB lookup when JWT role is absent or stale
+    // 2. Fallback: Trusted DB lookup when JWT role is absent or stale.
+    // Query MUST match by the authenticated user's verified UUID (user.id), NEVER arbitrary email.
     if (!hasRole && user.id && this.prisma) {
       try {
-        const adminRecord = await this.prisma.admin.findUnique({
-          where: { id: user.id },
-          select: { role: true },
-        });
+        let adminRecord: { role: string } | null = null;
+        if (typeof this.prisma.admin.findUnique === 'function') {
+          adminRecord = await this.prisma.admin.findUnique({
+            where: { id: user.id },
+            select: { role: true },
+          });
+        }
 
         if (adminRecord) {
           userRole = adminRecord.role;
-        } else {
+        } else if (typeof this.prisma.user.findUnique === 'function') {
           const userRecord = await this.prisma.user.findUnique({
             where: { id: user.id },
             select: { role: true },
           });
-          if (userRecord) {
+
+          // SECURITY: public.users is customer-scoped and must NEVER grant administrative privileges
+          if (userRecord && userRecord.role !== 'admin' && userRecord.role !== 'super_admin') {
             userRole = userRecord.role;
           }
         }
@@ -73,12 +82,13 @@ export class RolesGuard implements CanActivate {
           hasRole = requiredRoles.some((role) => dbEffectiveRoles.includes(role));
         }
       } catch {
-        // Fall through to forbidden if database lookup fails
+        // Fail closed if database lookup fails
+        hasRole = false;
       }
     }
 
     if (!hasRole) {
-      throw new ForbiddenException('You do not have permission to perform this action');
+      throw new ForbiddenException('Forbidden resource: Insufficient administrative privileges');
     }
 
     return true;

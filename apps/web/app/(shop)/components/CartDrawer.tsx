@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { X, Trash2, ShieldCheck, ArrowRight, ShoppingCart, Plus, Minus } from 'lucide-react';
+import { X, Trash2, ArrowRight, ShoppingCart, Plus, Minus } from 'lucide-react';
 import { useCart } from '../../../lib/context/StoreContext';
 
 interface CartDrawerProps {
@@ -174,10 +174,6 @@ export default function CartDrawer({ isOpen, onClose }: CartDrawerProps) {
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
               </button>
             </Link>
-
-            <div className="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-600 bg-emerald-50 py-2 rounded-lg border border-emerald-100">
-              <ShieldCheck className="w-4 h-4" /> Secure SSL Checkout
-            </div>
           </div>
         )}
       </div>

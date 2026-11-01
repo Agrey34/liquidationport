@@ -29,7 +29,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
   }
 
   /**
-   * Resilient execution wrapper for queries with automatic retry on transient pooler drops (P1001, P1002, P1008, P1017)
+   * Resilient execution wrapper for queries with automatic retry on transient pooler drops (P1001, P1002, P1008, P1017, P2028)
    */
   async withRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
     let attempts = 0;
@@ -41,14 +41,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
         const code = isPrismaErrorWithCode(error) ? error.code : undefined;
         const isConnectionError =
           typeof code === 'string' &&
-          ['P1001', 'P1002', 'P1008', 'P1017'].includes(code);
+          ['P1001', 'P1002', 'P1008', 'P1017', 'P2028'].includes(code);
 
         if (!isConnectionError || attempts > maxRetries) {
           throw error;
         }
 
         const jitter = Math.floor(Math.random() * 100);
-        const delay = attempts * 300 + jitter;
+        const delay = attempts * 350 + jitter;
         this.logger.warn(
           `[Transient DB Connectivity Notice - ${code}] Retrying database operation (Attempt ${attempts}/${maxRetries}) in ${delay}ms...`,
         );

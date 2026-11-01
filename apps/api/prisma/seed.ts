@@ -82,7 +82,49 @@ async function main() {
     },
   });
 
-  console.log('Seeding complete!', { category, product1, product2 });
+  // 3. Create default freight shipping methods
+  const shippingMethods = [
+    {
+      code: 'ltl_standard',
+      name: 'Standard LTL Freight (Commercial Dock / Curbside)',
+      badge: 'MOST POPULAR',
+      description: '3–5 Business Days • Scheduled delivery appointment included',
+      estimatedTransit: '3–5 Business Days',
+      pricingType: 'fixed' as const,
+      rate: 150.0,
+      sortOrder: 1,
+    },
+    {
+      code: 'ltl_priority',
+      name: 'Priority Guaranteed Freight (Dedicated Dispatch)',
+      badge: 'EXPEDITED FREIGHT',
+      description: '1–2 Business Days • Dedicated hot-shot driver & zero transfer hubs',
+      estimatedTransit: '1–2 Business Days',
+      pricingType: 'fixed' as const,
+      rate: 295.0,
+      sortOrder: 2,
+    },
+    {
+      code: 'local_pickup',
+      name: 'Central Terminal Local Pickup (Will-Call Dock)',
+      badge: 'FREE PICKUP',
+      description: 'Ready in 24 Hours • Dallas Central Hub (Bay 4) • Bring Box Truck or Flatbed',
+      estimatedTransit: 'Ready in 24 Hours',
+      pricingType: 'fixed' as const,
+      rate: 0.0,
+      sortOrder: 3,
+    },
+  ];
+
+  for (const sm of shippingMethods) {
+    await prisma.shippingMethod.upsert({
+      where: { code: sm.code },
+      update: {},
+      create: sm,
+    });
+  }
+
+  console.log('Seeding complete!', { category, product1, product2, shippingMethodsCount: shippingMethods.length });
 }
 
 main()

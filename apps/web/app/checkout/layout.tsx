@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
 
 export const metadata = {
   title: "Secure Checkout - Liquidation Port",
@@ -17,9 +16,6 @@ export default function CheckoutLayout({
           <Link href="/" className="flex items-center">
              <span className="text-primary text-2xl font-black tracking-tight">Liquidation Port</span>
           </Link>
-          <div className="flex items-center gap-2 text-sm text-emerald-600 font-bold bg-emerald-50 px-3 py-1.5 rounded-md border border-emerald-100">
-            <ShieldCheck className="w-4 h-4" /> SSL Encrypted Secure Checkout
-          </div>
         </div>
       </header>
       

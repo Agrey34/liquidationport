@@ -4,6 +4,7 @@ import { UpdateUserDto } from './dto/user.dto';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { AuthenticatedRequest } from '../../types/authenticated-request.interface';
 
 @Controller('users')
 @UseGuards(SupabaseAuthGuard)
@@ -11,20 +12,21 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get('me')
-  getProfile(@Req() req) {
+  getProfile(@Req() req: AuthenticatedRequest) {
     // req.user is populated by SupabaseAuthGuard
     return this.usersService.findProfile(req.user.id);
   }
 
   @Get('dashboard')
-  getDashboard(@Req() req) {
+  getDashboard(@Req() req: AuthenticatedRequest) {
     return this.usersService.getDashboardOverview(req.user.id);
   }
 
   @Patch('me')
-  updateProfile(@Req() req, @Body() updateUserDto: UpdateUserDto) {
+  updateProfile(@Req() req: AuthenticatedRequest, @Body() updateUserDto: UpdateUserDto) {
     return this.usersService.updateProfile(req.user.id, updateUserDto);
   }
+
 
   // Admin routes
   @UseGuards(RolesGuard)

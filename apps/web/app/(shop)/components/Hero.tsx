@@ -11,16 +11,11 @@ export default function Hero() {
   const imageSrc = hero.heroImage || "/herosectoin/truck2.png";
 
   return (
-    <div className="relative bg-secondary flex items-center pt-16 pb-20 overflow-hidden min-h-[600px]">
+    <div className="relative bg-secondary flex items-center pt-16 pb-20 overflow-hidden min-h-150">
       <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex flex-col md:flex-row items-center justify-between">
         
         {/* Left: Text Content */}
         <div className="w-full md:w-5/12 z-10 md:pr-10 lg:pl-12 space-y-4">
-          {hero.badgeText && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 bg-white/80 backdrop-blur-xs border border-neutral-200 text-neutral-800 rounded-full text-xs font-bold shadow-2xs">
-              {hero.badgeText}
-            </span>
-          )}
 
           <h1 className="text-5xl font-['Roboto',sans-serif] font-bold tracking-tight sm:text-6xl text-gray-900 leading-[1.1] whitespace-pre-line">
             {hero.headline}
@@ -50,23 +45,16 @@ export default function Hero() {
         </div>
 
         {/* Right: Graphic Image */}
-        <div className="w-full md:w-7/12 mt-16 md:mt-0 relative flex justify-end min-h-[400px] md:min-h-[500px]">
-          {imageSrc.startsWith("http") ? (
-            <img
-              src={imageSrc}
-              alt="Liquidation logistics"
-              className="object-contain object-right drop-shadow-2xl max-h-[500px] w-auto max-w-full"
-            />
-          ) : (
-            <Image
-              src={imageSrc}
-              alt="Liquidation logistics"
-              fill
-              className="object-contain object-right drop-shadow-2xl"
-              sizes="(max-width: 768px) 100vw, 50vw"
-              priority
-            />
-          )}
+        <div className="w-full md:w-7/12 mt-16 md:mt-0 relative flex justify-end min-h-100 md:min-h-125">
+          <Image
+            src={imageSrc}
+            alt="Liquidation logistics"
+            fill
+            unoptimized={imageSrc.startsWith("http")}
+            className="object-contain object-right drop-shadow-2xl"
+            sizes="(max-width: 768px) 100vw, 50vw"
+            priority
+          />
         </div>
       </div>
     </div>

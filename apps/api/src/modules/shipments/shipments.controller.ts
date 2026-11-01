@@ -4,13 +4,15 @@ import { CreateShipmentDto, UpdateShipmentDto } from './dto/shipment.dto';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AuthenticatedUser } from '../../types/authenticated-request.interface';
 
 @Controller('shipments')
 export class ShipmentsController {
   constructor(private readonly shipmentsService: ShipmentsService) {}
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Post()
   create(@Body() createShipmentDto: CreateShipmentDto) {
     return this.shipmentsService.create(createShipmentDto);
@@ -18,12 +20,15 @@ export class ShipmentsController {
 
   @UseGuards(SupabaseAuthGuard)
   @Get('order/:orderId')
-  findOneByOrder(@Param('orderId', ParseUUIDPipe) orderId: string) {
-    return this.shipmentsService.findOneByOrder(orderId);
+  findOneByOrder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.shipmentsService.findOneByOrder(orderId, user);
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -33,7 +38,7 @@ export class ShipmentsController {
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Patch(':id/deliver')
   markAsDelivered(@Param('id', ParseUUIDPipe) id: string) {
     return this.shipmentsService.markAsDelivered(id);

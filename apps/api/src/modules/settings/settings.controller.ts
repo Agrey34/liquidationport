@@ -20,7 +20,7 @@ export class SettingsController {
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Patch(':key')
   update(
     @Param('key') key: string,

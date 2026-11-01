@@ -7,11 +7,13 @@ export function RowMenu({
   onView,
   onUpdateStatus,
   onShowInvoice,
+  onDelete,
 }: {
   order: AppOrder;
   onView: () => void;
   onUpdateStatus: (id: string, status: OrderStatus) => void;
   onShowInvoice: () => void;
+  onDelete?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrap = (fn: () => void) => { fn(); setOpen(false); };
@@ -53,6 +55,14 @@ export function RowMenu({
                 <div className="my-1 border-t border-neutral-100" />
                 <button onClick={() => wrap(() => onUpdateStatus(order.id, 'cancelled'))} className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-rose-600 hover:bg-rose-50 transition-colors">
                   <i className="fi fi-rr-cross-circle text-lg flex items-center justify-center shrink-0" /> Cancel Order
+                </button>
+              </>
+            )}
+            {onDelete && (
+              <>
+                <div className="my-1 border-t border-neutral-100" />
+                <button onClick={() => wrap(() => onDelete(order.id))} className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-rose-700 font-semibold hover:bg-rose-50 transition-colors">
+                  <i className="fi fi-rr-trash text-lg flex items-center justify-center shrink-0" /> Delete Order
                 </button>
               </>
             )}

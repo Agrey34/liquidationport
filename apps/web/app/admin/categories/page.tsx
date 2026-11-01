@@ -373,10 +373,13 @@ export default function CategoriesPage() {
                       <div className="flex items-center gap-3.5">
                         <div className="w-12 h-12 rounded-xl bg-neutral-100 border border-neutral-200/80 overflow-hidden flex items-center justify-center shrink-0 relative">
                           {category.imageUrl ? (
-                            <img
+                            <Image
                               src={category.imageUrl}
                               alt={category.name}
-                              className="w-full h-full object-cover"
+                              fill
+                              unoptimized
+                              className="object-cover"
+                              sizes="48px"
                             />
                           ) : (
                             <i className="fi fi-rr-folder text-xl text-neutral-400" />
@@ -479,10 +482,13 @@ export default function CategoriesPage() {
                   {previewUrl ? (
                     <div className="relative group border border-neutral-200 rounded-2xl p-3 bg-neutral-50 flex items-center gap-4">
                       <div className="w-20 h-20 rounded-xl bg-white border border-neutral-200 overflow-hidden shrink-0 relative shadow-sm">
-                        <img
+                        <Image
                           src={previewUrl}
                           alt="Category preview"
-                          className="w-full h-full object-cover"
+                          fill
+                          unoptimized
+                          className="object-cover"
+                          sizes="80px"
                         />
                       </div>
                       <div className="flex-1 min-w-0">

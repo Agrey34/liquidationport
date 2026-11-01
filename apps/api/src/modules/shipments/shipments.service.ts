@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateShipmentDto, UpdateShipmentDto } from './dto/shipment.dto';
+import { AuthenticatedUser } from '../../types/authenticated-request.interface';
 
 @Injectable()
 export class ShipmentsService {
@@ -42,7 +43,22 @@ export class ShipmentsService {
     });
   }
 
-  async findOneByOrder(orderId: string) {
+  async findOneByOrder(orderId: string, user: AuthenticatedUser) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: { userId: true },
+    });
+
+    if (!order) {
+      throw new NotFoundException(`Order with ID ${orderId} not found`);
+    }
+
+    const role = user.app_metadata?.role || user.role;
+    const isAdmin = role === 'admin' || role === 'super_admin';
+    if (!isAdmin && order.userId !== user.id) {
+      throw new ForbiddenException('You do not have permission to view shipments for this order');
+    }
+
     const shipment = await this.prisma.shipment.findUnique({
       where: { orderId },
     });

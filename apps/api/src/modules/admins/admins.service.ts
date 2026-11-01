@@ -38,22 +38,31 @@ export class AdminsService {
       totalUsersCount,
       recentOrdersRaw,
     ] = await Promise.all([
-      // Aggregate total revenue server-side (excludes cancelled orders and failed payments)
+      // Aggregate total revenue server-side (excludes cancelled orders, failed payments, and itemless orphans)
       this.prisma.$queryRaw<Array<{ total: string }>>`
         SELECT COALESCE(SUM(o.total), 0)::text AS total
         FROM orders o
         LEFT JOIN payments p ON p.order_id = o.id
         WHERE o.status != 'cancelled'
           AND (p.status IS NULL OR p.status != 'failed')
+          AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id)
       `,
-      // Count pending orders
-      this.prisma.order.count({ where: { status: 'pending' } }),
+      // Count pending orders that have at least one item
+      this.prisma.order.count({
+        where: {
+          status: 'pending',
+          items: { some: {} },
+        },
+      }),
       // Count active (non-deleted) products
       this.prisma.product.count({ where: { deletedAt: null } }),
       // Count active (non-deleted) users
       this.prisma.user.count({ where: { deletedAt: null } }),
-      // Fetch the 5 most recent orders with minimal joins
+      // Fetch the 5 most recent valid orders with minimal joins
       this.prisma.order.findMany({
+        where: {
+          items: { some: {} },
+        },
         take: 5,
         orderBy: { createdAt: 'desc' },
         select: {
@@ -61,18 +70,27 @@ export class AdminsService {
           total: true,
           status: true,
           createdAt: true,
+          customerName: true,
+          customerEmail: true,
           user: { select: { email: true } },
           payment: { select: { status: true } },
+          items: { select: { id: true }, take: 1 },
         },
       }),
     ]);
 
     const totalRevenue = Number(revenueResult[0]?.total ?? '0');
 
-    // Format Recent Orders
-    const recentOrders = recentOrdersRaw.map((order) => {
-      const email = order.user?.email || 'Customer';
-      const customer = email.includes('@') ? email.split('@')[0].replace(/[._-]/g, ' ') : 'Customer';
+    // Format Recent Orders (excluding any orphan orders with 0 items)
+    const validRecentOrders = recentOrdersRaw.filter(
+      (order) => !Array.isArray(order.items) || order.items.length > 0,
+    );
+
+    const recentOrders = validRecentOrders.map((order) => {
+      const email = order.customerEmail || order.user?.email || 'Customer';
+      const customer =
+        order.customerName?.trim() ||
+        (email.includes('@') ? email.split('@')[0].replace(/[._-]/g, ' ') : 'Customer');
       
       const now = new Date();
       const orderDate = new Date(order.createdAt);

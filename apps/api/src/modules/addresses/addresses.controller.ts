@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, ParseUUID
 import { AddressesService } from './addresses.service';
 import { CreateAddressDto, UpdateAddressDto } from './dto/address.dto';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
+import { AuthenticatedRequest } from '../../types/authenticated-request.interface';
 
 @Controller('addresses')
 @UseGuards(SupabaseAuthGuard)
@@ -9,23 +10,23 @@ export class AddressesController {
   constructor(private readonly addressesService: AddressesService) {}
 
   @Post()
-  create(@Req() req, @Body() createAddressDto: CreateAddressDto) {
+  create(@Req() req: AuthenticatedRequest, @Body() createAddressDto: CreateAddressDto) {
     return this.addressesService.create(req.user.id, createAddressDto);
   }
 
   @Get()
-  findAll(@Req() req) {
+  findAll(@Req() req: AuthenticatedRequest) {
     return this.addressesService.findAllForUser(req.user.id);
   }
 
   @Get(':id')
-  findOne(@Req() req, @Param('id', ParseUUIDPipe) id: string) {
+  findOne(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.addressesService.findOne(id, req.user.id);
   }
 
   @Patch(':id')
   update(
-    @Req() req,
+    @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateAddressDto: UpdateAddressDto,
   ) {
@@ -33,7 +34,8 @@ export class AddressesController {
   }
 
   @Delete(':id')
-  remove(@Req() req, @Param('id', ParseUUIDPipe) id: string) {
+  remove(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.addressesService.remove(id, req.user.id);
   }
 }
+

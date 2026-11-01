@@ -1,8 +1,10 @@
 import React, { Suspense } from 'react';
+import { redirect } from 'next/navigation';
 import '@flaticon/flaticon-uicons/css/all/all.css';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
-import { createClient } from '../../lib/supabase/server';
+import { createAdminServerClient } from '../../lib/supabase/admin-server';
+import { isAdminUser } from '../../lib/auth/admin-check';
 import SessionTimeoutProvider from './components/SessionTimeoutProvider';
 import AdminTabTracker from './components/AdminTabTracker';
 
@@ -11,8 +13,18 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
+  const supabase = await createAdminServerClient();
   const { data: { user } } = await supabase.auth.getUser();
+
+  // Defense-in-depth: Require authenticated administrator before rendering any admin content
+  if (!user) {
+    redirect('/admin-login');
+  }
+
+  if (!isAdminUser(user)) {
+    // Deny customer access and redirect to storefront
+    redirect('/');
+  }
 
   return (
     <SessionTimeoutProvider>

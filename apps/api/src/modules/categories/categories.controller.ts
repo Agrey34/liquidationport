@@ -11,7 +11,8 @@ export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
   // Admin routes
-  @UseGuards(SupabaseAuthGuard)
+  @UseGuards(SupabaseAuthGuard, RolesGuard)
+  @Roles('admin', 'super_admin')
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
   async uploadImage(@UploadedFile() file: Express.Multer.File) {
@@ -22,14 +23,14 @@ export class CategoriesController {
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Post()
   create(@Body() createCategoryDto: CreateCategoryDto) {
     return this.categoriesService.create(createCategoryDto);
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -39,7 +40,7 @@ export class CategoriesController {
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Delete(':id')
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.categoriesService.remove(id);

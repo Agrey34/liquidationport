@@ -13,6 +13,7 @@ interface Props {
   setCategory: (v: string) => void;
   condition: string;
   setCondition: (v: string) => void;
+  categoriesList?: string[];
 }
 
 export function BasicInfoSection({
@@ -20,6 +21,7 @@ export function BasicInfoSection({
   description, setDescription,
   category, setCategory,
   condition, setCondition,
+  categoriesList,
 }: Props) {
   return (
     <Section
@@ -51,7 +53,7 @@ export function BasicInfoSection({
                 className={selectCls}
               >
                 <option value="" disabled>Select category…</option>
-                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {(categoriesList || CATEGORIES).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <i className="fi fi-rr-angle-down absolute right-3 top-1/2 -translate-y-1/2 text-lg text-neutral-400 pointer-events-none flex items-center justify-center shrink-0" />
             </div>

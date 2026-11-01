@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, Suspense } from 'react';
-import Link from 'next/link';
 import { Filter, ArrowUpDown, Tag, SlidersHorizontal, Package } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { apiFetch } from '@/lib/api';

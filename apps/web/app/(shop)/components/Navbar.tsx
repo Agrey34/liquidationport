@@ -4,12 +4,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Menu, Search, ChevronDown, X, ShoppingCart, Heart, Package, LayoutDashboard, Settings, LogOut, Clock, AlertTriangle, User } from 'lucide-react';
+import { Menu, Search, ChevronDown, X, ShoppingCart, Heart, Package, LayoutDashboard, Settings, LogOut, Clock, AlertTriangle } from 'lucide-react';
 import CartDrawer from './CartDrawer';
 import WishlistDrawer from './WishlistDrawer';
-import { useStorefrontConfig } from '../../../lib/hooks/useStorefrontConfig';
 import { useCart, useWishlist } from '../../../lib/context/StoreContext';
 import { createClient } from '../../../lib/supabase/client';
+import { isAdminUser } from '../../../lib/auth/admin-check';
 import { apiFetch } from '../../../lib/api';
 import { toast } from '../../../lib/toast';
 
@@ -21,11 +21,10 @@ interface UserProfile {
 
 export default function Navbar() {
   const router = useRouter();
-  const { config } = useStorefrontConfig();
   const { isCartOpen, setIsCartOpen, cartCount, refreshCart, resetStore } = useCart();
   const { isWishlistOpen, setIsWishlistOpen, openWishlist, wishlistCount, refreshWishlist } = useWishlist();
 
-  // --- UI Navigation State ---
+
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,7 +119,7 @@ export default function Navbar() {
     async function initAuth() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
+        if (session?.user && !isAdminUser(session.user)) {
           const u = session.user;
           const firstName =
             u.user_metadata?.first_name ||
@@ -140,7 +139,7 @@ export default function Navbar() {
     initAuth();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (session?.user) {
+      if (session?.user && !isAdminUser(session.user)) {
         const u = session.user;
         const firstName =
           u.user_metadata?.first_name ||
@@ -246,36 +245,11 @@ export default function Navbar() {
     { name: 'Privacy Policy', href: '/privacy-policy' },
   ];
 
-  const announcement = config?.announcement;
 
   return (
     <>
       <header className="sticky top-0 z-40 w-full bg-white border-b border-gray-200 shadow-xs">
         
-        {announcement?.enabled && (
-          <div
-            className="py-2 px-4 text-center text-xs sm:text-sm font-medium flex items-center justify-center gap-2 flex-wrap transition-colors"
-            style={{
-              backgroundColor: announcement.bgColor || '#111827',
-              color: announcement.textColor || '#ffffff',
-            }}
-          >
-            {announcement.badge && (
-              <span className="bg-white/20 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                {announcement.badge}
-              </span>
-            )}
-            <span>{announcement.text}</span>
-            {announcement.linkText && (
-              <Link
-                href={announcement.linkUrl || '/products'}
-                className="underline font-bold ml-1 text-white/90 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded"
-              >
-                {announcement.linkText} →
-              </Link>
-            )}
-          </div>
-        )}
 
         {/* Main Navbar Row */}
         <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8">

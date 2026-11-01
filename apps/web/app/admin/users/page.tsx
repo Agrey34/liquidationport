@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import api from '../../../lib/api';
-import { createClient } from '../../../lib/supabase/client';
+import { createAdminClient } from '../../../lib/supabase/admin-client';
 import { getCleanErrorMessage } from '../../../lib/error-utils';
 
 
@@ -313,7 +313,7 @@ function UserDrawer({ user, onClose, onStatusChange }: {
                   <p className="text-sm">No activity recorded yet.</p>
                 </div>
               ) : (
-                <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-3 max-h-95 overflow-y-auto pr-1 custom-scrollbar">
                   {user.activity.map((evt, i) => (
                     <div key={i} className="flex gap-3 items-start">
                       <div className="w-2 h-2 rounded-full bg-neutral-300 shrink-0 mt-1.5" />
@@ -408,7 +408,7 @@ export default function UsersPage() {
 
   // Supabase Realtime Subscription
   useEffect(() => {
-    const supabase = createClient();
+    const supabase = createAdminClient();
     const channel = supabase
       .channel('users-realtime')
       .on(

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -233,19 +233,24 @@ function Field({
   children,
   hint,
   id,
+  action,
 }: {
   label: React.ReactNode;
   required?: boolean;
   children: React.ReactNode;
   hint?: string;
   id?: string;
+  action?: React.ReactNode;
 }) {
   return (
     <div>
-      <label htmlFor={id} className="block text-xs font-bold uppercase tracking-wider text-neutral-700 mb-1.5">
-        {label}
-        {required && <span className="text-rose-500 ml-1">*</span>}
-      </label>
+      <div className="flex items-center justify-between mb-1.5">
+        <label htmlFor={id} className="block text-xs font-bold uppercase tracking-wider text-neutral-700">
+          {label}
+          {required && <span className="text-rose-500 ml-1">*</span>}
+        </label>
+        {action}
+      </div>
       {children}
       {hint && <p className="text-xs text-neutral-400 mt-1.5">{hint}</p>}
     </div>
@@ -260,7 +265,8 @@ export default function CreateProductPage() {
   // ── Form State ──
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
-  const [categoriesList] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [categoriesList, setCategoriesList] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [isLoadingCategories, setIsLoadingCategories] = useState(false);
   const [condition, setCondition] = useState<string>(DEFAULT_CONDITION);
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('Draft');
@@ -369,7 +375,10 @@ export default function CreateProductPage() {
         const parsed = JSON.parse(saved);
         if (parsed.name) setName(parsed.name);
         if (parsed.description) setDescription(parsed.description);
-        if (parsed.category) setCategory(parsed.category);
+        if (parsed.category) {
+          setCategory(parsed.category);
+          setCategoriesList((prev) => Array.from(new Set([parsed.category, ...prev])));
+        }
         if (parsed.condition) setCondition(parsed.condition);
         if (parsed.basePrice) setBasePrice(parsed.basePrice);
         if (parsed.costPrice) setCostPrice(parsed.costPrice);
@@ -405,6 +414,35 @@ export default function CreateProductPage() {
     }
     setIsDraftLoaded(true);
   }, []);
+
+  // ── Categories List Load ──
+  const fetchCategories = useCallback(async () => {
+    setIsLoadingCategories(true);
+    try {
+      const res = await apiFetch<Array<{ id: string; name: string; slug?: string }>>('/categories');
+      const list = Array.isArray(res.data)
+        ? res.data
+        : (Array.isArray(res) ? (res as Array<{ id: string; name: string; slug?: string }>) : []);
+
+      if (list.length > 0) {
+        const fetchedNames = list
+          .map((c) => c.name?.trim())
+          .filter((n): n is string => Boolean(n));
+
+        setCategoriesList((prev) => {
+          return Array.from(new Set([...fetchedNames, ...prev, ...DEFAULT_CATEGORIES]));
+        });
+      }
+    } catch (err: unknown) {
+      console.warn('Could not fetch categories from server, using fallback list:', err);
+    } finally {
+      setIsLoadingCategories(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchCategories();
+  }, [fetchCategories]);
 
   useEffect(() => {
     if (!isDraftLoaded) return;
@@ -835,7 +873,34 @@ export default function CreateProductPage() {
               </Field>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field label="Primary Category" required id="category-select" hint="Determines catalog grouping and navigation filters.">
+                <Field
+                  label="Primary Category"
+                  required
+                  id="category-select"
+                  hint="Determines catalog grouping and navigation filters."
+                  action={
+                    <div className="flex items-center gap-2.5 font-normal normal-case">
+                      <button
+                        type="button"
+                        onClick={() => { void fetchCategories(); }}
+                        disabled={isLoadingCategories}
+                        title="Refresh categories"
+                        className="text-[11px] text-neutral-400 hover:text-neutral-700 inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                      >
+                        <RotateCcw className={`w-3 h-3 ${isLoadingCategories ? 'animate-spin' : ''}`} />
+                        <span>Refresh</span>
+                      </button>
+                      <Link
+                        href="/admin/categories"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-neutral-900 underline hover:text-neutral-600 inline-flex items-center"
+                      >
+                        + Manage Categories
+                      </Link>
+                    </div>
+                  }
+                >
                   <div className="relative">
                     <select
                       id="category-select"

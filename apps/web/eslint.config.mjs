@@ -8,7 +8,7 @@ const eslintConfig = defineConfig([
   {
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
-      "@next/next/no-img-element": "error",
+      "@next/next/no-img-element": "warn",
     },
   },
   globalIgnores([

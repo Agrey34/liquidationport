@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../api';
 import { createClient } from '../supabase/client';
+import { isAdminUser } from '../auth/admin-check';
 
 export interface CartItem {
   id: string;
@@ -216,7 +217,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const getSession = useCallback(async () => {
     try {
-      return (await createClient().auth.getSession()).data.session;
+      const session = (await createClient().auth.getSession()).data.session;
+      if (session?.user && isAdminUser(session.user)) {
+        return null;
+      }
+      return session;
     } catch {
       return null;
     }
@@ -292,12 +297,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (addingItemIdsRef.current.has(itemId)) return;
       addingItemIdsRef.current.add(itemId);
 
-      // Instant Optimistic UI update
+      // Instant Optimistic UI update. Storefront cards pass a product ID while
+      // server-hydrated entries are keyed by variant ID, so match on either.
+      const matches = (entry: CartItem) => entry.id === itemId || entry.productId === itemId;
       setCart((old) => {
-        const found = old.find((entry) => entry.id === itemId);
+        const found = old.find(matches);
         return found
           ? old.map((entry) =>
-              entry.id === itemId ? { ...entry, qty: entry.qty + quantity } : entry,
+              matches(entry) ? { ...entry, qty: entry.qty + quantity } : entry,
             )
           : [...old, { ...item, qty: quantity }];
       });

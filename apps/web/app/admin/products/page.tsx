@@ -54,13 +54,6 @@ interface ApiProduct {
   }[];
 }
 
-interface PaginatedResponse<T> {
-  data: T[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
 
 const CATEGORIES = ['All', 'Electronics', 'Home & Garden', 'Apparel', 'Toys & Games', 'Tools & Hardware', 'Sports', 'Beauty', 'Furniture', 'Pet Supplies', 'Baby'];
 const STATUSES: Array<ProductStatus | 'All'> = ['All', 'Active', 'Draft', 'Out of Stock', 'Archived'];
@@ -185,12 +178,31 @@ export default function ProductsPage() {
   const [error, setError]             = useState<string | null>(null);
   const [search, setSearch]           = useState('');
   const [categoryFilter, setCat]      = useState('All');
+  const [availableCategories, setAvailableCategories] = useState<string[]>(CATEGORIES);
   const [statusFilter, setStatus]     = useState<ProductStatus | 'All'>('All');
   const [sort, setSort]               = useState<{ key: SortKey; dir: SortDir }>({ key: 'name', dir: 'asc' });
   const [page, setPage]               = useState(1);
   const [selected, setSelected]       = useState<Set<string>>(new Set());
   const [showFilters, setShowFilters] = useState(false);
   const [drawerProductId, setDrawerProductId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    async function loadCategories() {
+      try {
+        const res = await apiFetch<Array<{ id: string; name: string }>>('/categories');
+        const list = Array.isArray(res.data)
+          ? res.data
+          : (Array.isArray(res) ? (res as Array<{ id: string; name: string }>) : []);
+        if (list.length > 0) {
+          const names = list.map((c) => c.name?.trim()).filter((n): n is string => Boolean(n));
+          setAvailableCategories(Array.from(new Set(['All', ...names, ...CATEGORIES.filter((c) => c !== 'All')])));
+        }
+      } catch (err: unknown) {
+        console.warn('Failed to fetch categories list for filters:', err);
+      }
+    }
+    loadCategories();
+  }, []);
 
   const fetchProducts = async () => {
     try {
@@ -415,7 +427,7 @@ export default function ProductsPage() {
             {showFilters && (
               <div className="px-4 py-3 border-b border-neutral-100 bg-neutral-50 flex flex-wrap gap-2 items-center animate-in slide-in-from-top duration-300">
                 <span className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mr-1">Category:</span>
-                {CATEGORIES.map(cat => (
+                {availableCategories.map(cat => (
                   <button
                     key={cat}
                     onClick={() => { setCat(cat); setPage(1); }}

@@ -1,5 +1,4 @@
 import React from 'react';
-import { MessageSquare } from "lucide-react";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ChatWidget from "./components/ChatWidget";

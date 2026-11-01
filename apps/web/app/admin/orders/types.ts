@@ -1,5 +1,39 @@
-export type OrderStatus = 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
-export type PaymentStatus = 'paid' | 'unpaid' | 'refunded' | 'failed';
+export type OrderStatus =
+  | 'pending'
+  | 'paid'
+  | 'processing'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled'
+  | 'return_requested'
+  | 'refunded';
+
+export type PaymentStatus = 'pending' | 'paid' | 'unpaid' | 'refunded' | 'failed';
+
+export type EmailDeliveryStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'ACCEPTED'
+  | 'DELIVERED'
+  | 'FAILED'
+  | 'PERMANENT_FAILURE';
+
+export interface AdminEmailDeliveryInfo {
+  orderId: string;
+  recipientEmail: string;
+  emailType: 'ORDER_CONFIRMATION';
+  status: EmailDeliveryStatus;
+  attempts: number;
+  maxAttempts: number;
+  lastAttemptedAt: string | null;
+  lastError: string | null;
+  providerMessageId: string | null;
+  nextRetryAt: string | null;
+  deliveredAt: string | null;
+  canRetry: boolean;
+  customerMessage: string;
+  showResendButton: boolean;
+}
 
 export interface OrderItem {
   id: string;
@@ -36,6 +70,7 @@ export interface AppOrder {
   total: number;
   trackingNumber?: string;
   activity: OrderActivity[];
+  emailDelivery?: AdminEmailDeliveryInfo;
 }
 
 export type SortKey = 'id' | 'createdAt' | 'customerName' | 'total' | 'status' | 'paymentStatus';

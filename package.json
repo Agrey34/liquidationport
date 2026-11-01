@@ -9,7 +9,12 @@
   "scripts": {
     "dev": "npm run dev --workspace=liquidationport",
     "build": "npm run build --workspaces",
-    "lint": "npm run lint --workspaces"
+    "lint": "npm run lint --workspaces",
+    "typecheck:api": "npm run typecheck --workspace=liquidationport-api",
+    "typecheck:web": "npm run typecheck --workspace=liquidationport",
+    "typecheck": "npm run typecheck:api && npm run typecheck:web",
+    "test": "npm run test --workspace=liquidationport-api",
+    "verify": "npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {},
   "dependencies": {

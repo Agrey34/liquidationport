@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { User, Package, Heart, Settings, LogOut, Loader2 } from 'lucide-react';
+import { User, Package, Heart, Settings, LogOut } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { isAdminUser } from '@/lib/auth/admin-check';
 import { apiFetch } from '@/lib/api';
 import { useStore } from '@/lib/context/StoreContext';
 
@@ -39,6 +40,11 @@ export default function CustomerAccountLayout({ children }: { children: React.Re
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) {
           router.replace('/login?next=/account');
+          return;
+        }
+
+        if (isAdminUser(session.user)) {
+          router.replace('/admin');
           return;
         }
 

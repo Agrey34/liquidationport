@@ -1,4 +1,6 @@
-import { createClient as createBrowserClient } from './supabase/client';
+import { createBuyerClient } from './supabase/client';
+import { createAdminClient } from './supabase/admin-client';
+import { getCleanErrorMessage } from './error-utils';
 
 /**
  * Interface for API response data following the NestJS TransformInterceptor format.
@@ -29,9 +31,9 @@ export class ApiError extends Error {
 
 interface ExtendedRequestInit extends RequestInit {
   _isRetry?: boolean;
+  authScope?: 'admin' | 'buyer';
+  silent?: boolean;
 }
-
-import { getCleanErrorMessage } from './error-utils';
 
 export function sanitizeClientErrorMessage(msg: unknown, fallback?: string): string {
   return getCleanErrorMessage(msg, fallback);
@@ -39,8 +41,9 @@ export function sanitizeClientErrorMessage(msg: unknown, fallback?: string): str
 
 /**
  * A centralized fetch wrapper for making calls to the NestJS Backend.
- * It automatically grabs and refreshes the Supabase JWT token before sending,
- * and automatically retries requests on 401 Unauthorized using a fresh token.
+ * It automatically grabs and refreshes the Supabase JWT token from the correct
+ * isolated session (admin vs. buyer) before sending, and automatically retries
+ * requests on 401 Unauthorized using a fresh token.
  */
 export async function apiFetch<T>(
   endpoint: string,
@@ -62,11 +65,21 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
+  // Determine whether this request operates in the Administrator or Buyer scope
+  const isAdminContext =
+    options.authScope === 'admin' ||
+    (options.authScope !== 'buyer' &&
+      (cleanEndpoint.startsWith('/admins') ||
+        cleanEndpoint.includes('/admin') ||
+        (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin'))));
+
+  const getTargetSupabaseClient = () => (isAdminContext ? createAdminClient() : createBuyerClient());
+
   // Extract Auth Token from the active Supabase session (client-side only)
   let token: string | null = null;
 
   if (typeof window !== 'undefined') {
-    const supabase = createBrowserClient();
+    const supabase = getTargetSupabaseClient();
     try {
       let {
         data: { session },
@@ -98,6 +111,7 @@ export async function apiFetch<T>(
   try {
     response = await fetch(url, {
       credentials: options.credentials ?? 'include',
+      cache: options.cache ?? 'no-store',
       ...options,
       headers,
     });
@@ -108,15 +122,18 @@ export async function apiFetch<T>(
     ) {
       throw err;
     }
-    console.error(`[apiFetch] Network connection failure to ${url}:`, err);
+    if (!options.silent) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn(`[apiFetch] Network connection failure to ${url}: ${reason}`);
+    }
     throw new Error('Unable to connect to the server. Please check your internet connection or try again shortly.');
   }
 
-  // Handle 401 Unauthorized by attempting a token refresh and a single retry
+  // Handle 401 Unauthorized by attempting a token refresh on the relevant client and a single retry
   if (response.status === 401 && typeof window !== 'undefined' && !options._isRetry) {
     console.warn('[apiFetch] Received 401 Unauthorized. Attempting to refresh Supabase session and retry...');
     try {
-      const supabase = createBrowserClient();
+      const supabase = getTargetSupabaseClient();
       const refreshResult = await supabase.auth.refreshSession();
       const freshToken = refreshResult.data.session?.access_token;
 

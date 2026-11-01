@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { X, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { createClient } from '../../../lib/supabase/client';
+import { isAdminUser } from '../../../lib/auth/admin-check';
 import { getCleanErrorMessage } from '../../../lib/error-utils';
 
 function CustomerLoginForm() {
@@ -41,15 +42,18 @@ function CustomerLoginForm() {
         return;
       }
 
-      // SECURITY: Role from app_metadata only (server-set). user_metadata is user-editable
-      // and MUST NOT be used for authorization decisions.
+      // PRIVILEGE-ESCALATION & IDENTITY-CONFUSION PREVENTION:
+      // Customer login is exclusively for buyers. If an administrative account attempts to
+      // log in here, immediately sign out of the buyer client and instruct them to use /admin-login.
       const user = data.user;
-      const role = user?.app_metadata?.role;
+      if (isAdminUser(user)) {
+        await supabase.auth.signOut();
+        setError('This portal is reserved for buyers. Administrators must sign in through the Admin Portal at /admin-login.');
+        setIsLoading(false);
+        return;
+      }
 
-      if (role === 'admin' || role === 'super_admin') {
-        // Redirect admins to admin dashboard — do NOT use client-side storage to determine path
-        window.location.href = '/admin';
-      } else if (next && next.startsWith('/') && !next.startsWith('/admin')) {
+      if (next && next.startsWith('/') && !next.startsWith('/admin')) {
         // Only follow non-admin 'next' params for customer navigation
         window.location.href = next;
       } else {

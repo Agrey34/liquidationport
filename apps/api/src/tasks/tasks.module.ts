@@ -4,6 +4,8 @@ import { DatabaseModule } from '../database/database.module';
 import { CleanupTask } from './cleanup.task';
 import { OutboxProcessorTask } from './outbox-processor.task';
 
+import { EmailModule } from '../modules/email/email.module';
+
 /**
  * TasksModule
  *
@@ -14,6 +16,7 @@ import { OutboxProcessorTask } from './outbox-processor.task';
   imports: [
     ScheduleModule.forRoot(),
     DatabaseModule,
+    EmailModule,
   ],
   providers: [CleanupTask, OutboxProcessorTask],
 })

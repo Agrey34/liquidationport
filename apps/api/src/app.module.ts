@@ -15,6 +15,7 @@ import { CartsModule } from './modules/carts/carts.module';
 import { CouponsModule } from './modules/coupons/coupons.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
+import { ShippingMethodsModule } from './modules/shipping-methods/shipping-methods.module';
 import { OrderStatusHistoryModule } from './modules/order_status_history/order_status_history.module';
 import { AdminsModule } from './modules/admins/admins.module';
 import { AuditModule } from './modules/audit/audit.module';
@@ -26,6 +27,8 @@ import { SettingsModule } from './modules/settings/settings.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { GuestSessionsModule } from './modules/guest-sessions/guest-sessions.module';
+import { EmailModule } from './modules/email/email.module';
+import { ChatModule } from './modules/chat/chat.module';
 import { TasksModule } from './tasks/tasks.module';
 
 import { ConfigModule } from '@nestjs/config';
@@ -82,6 +85,7 @@ import { validate } from './config/env.validation';
     CouponsModule,
     PaymentsModule,
     ShipmentsModule,
+    ShippingMethodsModule,
     OrderStatusHistoryModule,
     AdminsModule,
     AuditModule,
@@ -93,6 +97,10 @@ import { validate } from './config/env.validation';
     StorageModule,
     // Server-backed guest sessions (replaces localStorage cart/wishlist)
     GuestSessionsModule,
+    // Transactional order confirmation and notification mailer
+    EmailModule,
+    // Persistent storefront support live chat (until cleared by admin)
+    ChatModule,
     // Background scheduled tasks (cleanup, outbox processor)
     TasksModule,
   ],

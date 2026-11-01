@@ -66,10 +66,11 @@ export class SupabaseAuthGuard implements CanActivate {
       }
 
       // Authorization data comes from verified app_metadata, never user_metadata.
+      const domainRole = payload.app_metadata?.role;
       request['user'] = {
         ...payload,
         id: payload.sub,
-        role: payload.app_metadata?.role ?? payload.role ?? 'customer',
+        role: domainRole && domainRole !== 'authenticated' ? domainRole : 'customer',
       };
 
       return true;
@@ -78,7 +79,7 @@ export class SupabaseAuthGuard implements CanActivate {
     }
   }
 
-  private extractBearerToken(request: Request): string | undefined {
+  protected extractBearerToken(request: Request): string | undefined {
     const [scheme, token] = request.headers.authorization?.trim().split(/\s+/, 2) ?? [];
     return scheme === 'Bearer' && token ? token : undefined;
   }
@@ -127,3 +128,17 @@ export class SupabaseAuthGuard implements CanActivate {
     }
   }
 }
+
+@Injectable()
+export class OptionalSupabaseAuthGuard extends SupabaseAuthGuard {
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<Request>();
+    const token = this.extractBearerToken(request);
+    if (!token) {
+      request['user'] = null;
+      return true;
+    }
+    return super.canActivate(context);
+  }
+}
+

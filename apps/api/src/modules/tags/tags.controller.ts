@@ -10,7 +10,7 @@ export class TagsController {
   constructor(private readonly tagsService: TagsService) {}
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Post()
   create(@Body() createTagDto: CreateTagDto) {
     return this.tagsService.create(createTagDto);
@@ -27,7 +27,7 @@ export class TagsController {
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -37,7 +37,7 @@ export class TagsController {
   }
 
   @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles('admin')
+  @Roles('admin', 'super_admin')
   @Delete(':id')
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.tagsService.remove(id);

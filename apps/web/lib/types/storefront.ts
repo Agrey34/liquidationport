@@ -63,7 +63,7 @@ export interface StorefrontConfig {
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   announcement: {
-    enabled: true,
+    enabled: false,
     text: "FREE Freight on Bulk Orders Over $5,000 | New Truckload Drops Live Every Tuesday",
     badge: "🔥 HOT DROP",
     linkText: "Browse Pallets",
@@ -75,7 +75,7 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
     headline: "Source smarter.\nSell bigger.",
     subheadline:
       "Unlock exclusive liquidation deals from top brands and retailers for customer returns, overstock, and end-of-life merchandise.",
-    badgeText: "⚡ Verified Liquidation Lots Direct",
+    badgeText: "",
     primaryCtaText: "Get started",
     primaryCtaLink: "/register",
     secondaryCtaText: "Explore Pallets",

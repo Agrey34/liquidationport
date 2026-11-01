@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { apiFetch, sanitizeClientErrorMessage } from '@/lib/api';
 import { getMediaUrl, DEFAULT_PRODUCT_FALLBACK } from '@/lib/image-url';
 import { useCart, useWishlist } from '@/lib/context/StoreContext';
@@ -94,7 +94,6 @@ export default function ProductDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const router = useRouter();
   const { addToCart } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
 

@@ -2,14 +2,16 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { createClient } from '../../lib/supabase/server'
+import { createAdminServerClient } from '../../lib/supabase/admin-server'
 import { getCleanErrorMessage } from '../../lib/error-utils'
 
+import { isAdminUser } from '../../lib/auth/admin-check'
+
 // --------------------------------------------------------------------------------
-// LOGIN
+// LOGIN (Admin Authentication)
 // --------------------------------------------------------------------------------
 export async function login(formData: FormData) {
-  const supabase = await createClient()
+  const supabase = await createAdminServerClient()
 
   // Collect data
   const email = formData.get('email') as string
@@ -22,13 +24,24 @@ export async function login(formData: FormData) {
   }
 
   // Attempt login via Supabase
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data, error } = await supabase.auth.signInWithPassword({
     email,
     password,
   })
 
   if (error) {
     return { error: getCleanErrorMessage(error, 'Unable to sign in. Please verify your credentials and try again.') }
+  }
+
+  // PRIVILEGE-ESCALATION PREVENTION:
+  // Verify that the signed-in user has verified administrative authorization.
+  const user = data?.user
+  if (!user || !isAdminUser(user)) {
+    // Fail closed: immediately sign out to prevent unauthorized session persistence
+    await supabase.auth.signOut()
+    return {
+      error: 'Access denied: This account does not have administrative privileges.',
+    }
   }
 
   // Determine target path: prioritize explicit redirectTo, ensure valid admin path
@@ -42,7 +55,6 @@ export async function login(formData: FormData) {
   redirect(targetPath)
 }
 
-// --------------------------------------------------------------------------------
 // --------------------------------------------------------------------------------
 // ADMIN SIGN UP (Requires structural protection passcode)
 // --------------------------------------------------------------------------------
@@ -107,7 +119,7 @@ export async function signup(formData: FormData) {
 // FORGOT PASSWORD
 // --------------------------------------------------------------------------------
 export async function resetPasswordForEmail(formData: FormData) {
-  const supabase = await createClient()
+  const supabase = await createAdminServerClient()
   const email = formData.get('email') as string
 
   if (!email) {
@@ -133,7 +145,7 @@ export async function resetPasswordForEmail(formData: FormData) {
 // UPDATE PASSWORD (Called from Reset Password page after clicking email link)
 // --------------------------------------------------------------------------------
 export async function updatePassword(formData: FormData) {
-  const supabase = await createClient()
+  const supabase = await createAdminServerClient()
   
   const password = formData.get('password') as string
   const confirmPassword = formData.get('confirmPassword') as string
@@ -155,10 +167,10 @@ export async function updatePassword(formData: FormData) {
 }
 
 // --------------------------------------------------------------------------------
-// LOGOUT
+// LOGOUT (Admin Session Invalidation Only)
 // --------------------------------------------------------------------------------
 export async function logout() {
-  const supabase = await createClient()
+  const supabase = await createAdminServerClient()
   await supabase.auth.signOut()
   
   revalidatePath('/', 'layout')

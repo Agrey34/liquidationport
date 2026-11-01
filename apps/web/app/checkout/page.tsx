@@ -10,7 +10,6 @@ import {
   ShoppingCart,
   ArrowLeft,
   Truck,
-  ShieldCheck,
   Building2,
   AlertCircle,
   Tag,
@@ -20,11 +19,71 @@ import {
   HelpCircle,
   Sparkles,
   Check,
+  Landmark,
+  Smartphone,
+  Banknote,
+  ArrowRight,
 } from 'lucide-react';
 import { useCart } from '../../lib/context/StoreContext';
 import { createClient } from '../../lib/supabase/client';
+import { isAdminUser } from '../../lib/auth/admin-check';
 import { apiFetch } from '../../lib/api';
 import { toast } from '../../lib/toast';
+import { getCleanErrorMessage } from '../../lib/error-utils';
+
+export type PaymentMethodId =
+  | 'wire_bank_transfer'
+  | 'apple_pay'
+  | 'cashapp'
+  | 'venmo'
+  | 'chime'
+  | 'paypal';
+
+export interface PaymentOption {
+  id: PaymentMethodId;
+  name: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+export const PAYMENT_OPTIONS: PaymentOption[] = [
+  {
+    id: 'wire_bank_transfer',
+    name: 'Wire Bank transfer',
+    description: 'Pay directly via wire or bank transfer. We will confirm your payment manually.',
+    icon: Landmark,
+  },
+  {
+    id: 'apple_pay',
+    name: 'Apple pay',
+    description: 'Pay quickly using Apple Pay. (Manual confirmation required)',
+    icon: Smartphone,
+  },
+  {
+    id: 'cashapp',
+    name: 'Cashapp',
+    description: 'Pay via CashApp transfer. (Manual confirmation required)',
+    icon: Banknote,
+  },
+  {
+    id: 'venmo',
+    name: 'Venmo',
+    description: 'Pay easily with your Venmo account. (Manual confirmation required)',
+    icon: Smartphone,
+  },
+  {
+    id: 'chime',
+    name: 'Chime',
+    description: 'Pay directly using Chime Pay Anyone. (Manual confirmation required)',
+    icon: Building2,
+  },
+  {
+    id: 'paypal',
+    name: 'PayPal',
+    description: 'Pay securely via PayPal transfer. (Manual confirmation required)',
+    icon: CreditCard,
+  },
+];
 
 // ── US States List ─────────────────────────────────────────────────────────────
 const US_STATES = [
@@ -96,36 +155,50 @@ const CANADIAN_PROVINCES = [
 
 export interface ShippingMethod {
   id: string;
+  code?: string;
   name: string;
   badge?: string;
   description: string;
   price: number;
   estimatedTransit: string;
+  pricingType?: 'fixed' | 'percentage';
+  rate?: number;
+  minCharge?: number | null;
+  maxCharge?: number | null;
 }
 
-const SHIPPING_METHODS: ShippingMethod[] = [
+const DEFAULT_SHIPPING_METHODS: ShippingMethod[] = [
   {
     id: 'ltl_standard',
+    code: 'ltl_standard',
     name: 'Standard LTL Freight (Commercial Dock / Curbside)',
-    badge: 'Most Popular',
+    badge: 'MOST POPULAR',
     description: '3–5 Business Days • Scheduled delivery appointment included',
     price: 150.0,
+    rate: 150.0,
+    pricingType: 'fixed',
     estimatedTransit: '3–5 Business Days',
   },
   {
     id: 'ltl_priority',
+    code: 'ltl_priority',
     name: 'Priority Guaranteed Freight (Dedicated Dispatch)',
-    badge: 'Expedited Freight',
+    badge: 'EXPEDITED FREIGHT',
     description: '1–2 Business Days • Dedicated hot-shot driver & zero transfer hubs',
     price: 295.0,
+    rate: 295.0,
+    pricingType: 'fixed',
     estimatedTransit: '1–2 Business Days',
   },
   {
     id: 'local_pickup',
+    code: 'local_pickup',
     name: 'Central Terminal Local Pickup (Will-Call Dock)',
-    badge: 'Free Pickup',
+    badge: 'FREE PICKUP',
     description: 'Ready in 24 Hours • Dallas Central Hub (Bay 4) • Bring Box Truck or Flatbed',
     price: 0.0,
+    rate: 0.0,
+    pricingType: 'fixed',
     estimatedTransit: 'Ready in 24 Hours',
   },
 ];
@@ -183,6 +256,8 @@ export default function CheckoutPage() {
   // Active step: 1 = Information, 2 = Shipping, 3 = Payment
   const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isOrderSubmitted, setIsOrderSubmitted] = useState(false);
+  const [orderSubmissionError, setOrderSubmissionError] = useState<string | null>(null);
 
   // Authenticated user state
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -213,7 +288,8 @@ export default function CheckoutPage() {
   // Validation errors
   const [errors, setErrors] = useState<Partial<Record<keyof CheckoutFormData, string>>>({});
 
-  // Shipping Method Selection
+  // Shipping Method Selection & Dynamic Loading
+  const [availableShippingMethods, setAvailableShippingMethods] = useState<ShippingMethod[]>(DEFAULT_SHIPPING_METHODS);
   const [selectedShippingMethodId, setSelectedShippingMethodId] = useState<string>('ltl_standard');
 
   // Promo Code State
@@ -222,12 +298,8 @@ export default function CheckoutPage() {
   const [promoError, setPromoError] = useState<string | null>(null);
   const [isApplyingPromo, setIsApplyingPromo] = useState(false);
 
-  // Payment Form State
-  const [cardNumber, setCardNumber] = useState('4242 4242 4242 4242');
-  const [cardExp, setCardExp] = useState('12 / 28');
-  const [cardCvc, setCardCvc] = useState('888');
-  const [cardName, setCardName] = useState('Marcus Vance');
-  const [billingSameAsShipping, setBillingSameAsShipping] = useState(true);
+  // Payment Option State (Default: Wire Bank transfer)
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodId>('wire_bank_transfer');
 
   // ── Load user profile & saved addresses on mount ────────────────────────────
   useEffect(() => {
@@ -238,7 +310,7 @@ export default function CheckoutPage() {
           data: { session },
         } = await supabase.auth.getSession();
 
-        if (session?.user) {
+        if (session?.user && !isAdminUser(session.user)) {
           setIsLoggedIn(true);
           const email = session.user.email || '';
           setUserEmail(email);
@@ -290,6 +362,53 @@ export default function CheckoutPage() {
     loadUserData();
   }, []);
 
+  // ── Load live configured shipping methods from Backend ──────────────────────
+  useEffect(() => {
+    async function loadShippingMethods() {
+      try {
+        const res = await apiFetch<
+          Array<{
+            id: string;
+            code: string;
+            name: string;
+            badge: string | null;
+            description: string | null;
+            estimatedTransit: string | null;
+            pricingType: 'fixed' | 'percentage';
+            rate: number;
+            minCharge: number | null;
+            maxCharge: number | null;
+          }>
+        >('/shipping-methods');
+
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          const loaded: ShippingMethod[] = res.data.map((m) => ({
+            id: m.id,
+            code: m.code,
+            name: m.name,
+            badge: m.badge || undefined,
+            description: m.description || '',
+            estimatedTransit: m.estimatedTransit || '',
+            pricingType: m.pricingType,
+            rate: m.rate,
+            minCharge: m.minCharge,
+            maxCharge: m.maxCharge,
+            price: m.rate,
+          }));
+          setAvailableShippingMethods(loaded);
+          // Preserve selected shipping method by matching id or code
+          setSelectedShippingMethodId((prev) => {
+            const match = loaded.find((m) => m.id === prev || m.code === prev);
+            return match ? match.id : loaded[0].id;
+          });
+        }
+      } catch (err: unknown) {
+        console.warn('[Checkout] Live shipping methods notice (using safe defaults):', err);
+      }
+    }
+    loadShippingMethods();
+  }, []);
+
   // Switch to saved address
   const handleSavedAddressSelect = (addressId: string) => {
     setSelectedAddressId(addressId);
@@ -312,9 +431,37 @@ export default function CheckoutPage() {
   // ── Financial Calculations ──────────────────────────────────────────────────
   const subtotal = cartSubtotal;
 
+  // Compute live price for each method (fixed flat rate or percentage of subtotal with min/max caps)
+  const computedShippingMethods = useMemo(() => {
+    return availableShippingMethods.map((m) => {
+      let price = 0;
+      if (m.pricingType === 'percentage' && m.rate !== undefined) {
+        let calc = (subtotal * m.rate) / 100;
+        if (m.minCharge !== null && m.minCharge !== undefined) {
+          calc = Math.max(calc, m.minCharge);
+        }
+        if (m.maxCharge !== null && m.maxCharge !== undefined) {
+          calc = Math.min(calc, m.maxCharge);
+        }
+        price = Math.round(calc * 100) / 100;
+      } else {
+        price = m.rate !== undefined ? m.rate : m.price;
+      }
+
+      return {
+        ...m,
+        price,
+      };
+    });
+  }, [availableShippingMethods, subtotal]);
+
   const activeShippingMethod = useMemo(() => {
-    return SHIPPING_METHODS.find((m) => m.id === selectedShippingMethodId) || SHIPPING_METHODS[0];
-  }, [selectedShippingMethodId]);
+    return (
+      computedShippingMethods.find(
+        (m) => m.id === selectedShippingMethodId || m.code === selectedShippingMethodId,
+      ) || computedShippingMethods[0]
+    );
+  }, [computedShippingMethods, selectedShippingMethodId]);
 
   // Shipping cost applies once user advances to Step 2 or if selected
   const shippingCost = useMemo(() => {
@@ -326,6 +473,9 @@ export default function CheckoutPage() {
   // Promo discount calculation
   const discountAmount = useMemo(() => {
     if (!appliedPromo) return 0;
+    if (appliedPromo.amount !== undefined && appliedPromo.amount > 0) {
+      return appliedPromo.amount;
+    }
     if (appliedPromo.type === 'percentage') {
       return (subtotal * appliedPromo.value) / 100;
     }
@@ -352,6 +502,10 @@ export default function CheckoutPage() {
       case 'email':
         if (!strVal) return 'Email address is required';
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(strVal)) return 'Please enter a valid email address';
+        return '';
+      case 'country':
+        if (!strVal) return 'Country / Region is required';
+        if (strVal.length < 2) return 'Enter a valid country or region';
         return '';
       case 'firstName':
         if (!strVal) return 'First name is required';
@@ -397,6 +551,9 @@ export default function CheckoutPage() {
 
     const emailErr = validateField('email', formData.email);
     if (emailErr) newErrors.email = emailErr;
+
+    const countryErr = validateField('country', formData.country);
+    if (countryErr) newErrors.country = countryErr;
 
     const fnErr = validateField('firstName', formData.firstName);
     if (fnErr) newErrors.firstName = fnErr;
@@ -453,18 +610,57 @@ export default function CheckoutPage() {
     setIsApplyingPromo(true);
     setPromoError(null);
 
-    setTimeout(() => {
-      setIsApplyingPromo(false);
-      if (code === 'WELCOME10') {
+    try {
+      const res = await apiFetch<{
+        valid: boolean;
+        coupon: {
+          id: string;
+          code: string;
+          type: 'percentage' | 'fixed';
+          discount: number;
+          scope: 'all_products' | 'selected_products' | 'selected_categories';
+        };
+        eligibleSubtotal?: number;
+        discountAmount?: number;
+        eligibleVariantIds?: string[];
+      }>('/coupons/validate', {
+        method: 'POST',
+        body: JSON.stringify({
+          code,
+          items: cart.map((i) => ({ variantId: i.id, quantity: i.qty })),
+        }),
+      });
+
+      const couponPayload =
+        (res?.data as unknown as {
+          valid: boolean;
+          coupon: {
+            id: string;
+            code: string;
+            type: 'percentage' | 'fixed';
+            discount: number;
+            scope: 'all_products' | 'selected_products' | 'selected_categories';
+          };
+          eligibleSubtotal?: number;
+          discountAmount?: number;
+          eligibleVariantIds?: string[];
+        }) || res;
+
+      if (couponPayload && couponPayload.valid && couponPayload.coupon) {
+        const discountAmt = couponPayload.discountAmount ?? 0;
         setAppliedPromo({
-          code: 'WELCOME10',
-          type: 'percentage',
-          value: 10,
-          amount: (subtotal * 10) / 100,
+          code: couponPayload.coupon.code,
+          type: couponPayload.coupon.type,
+          value: couponPayload.coupon.discount,
+          amount: discountAmt,
         });
-        toast.success('10% Welcome Discount applied!');
+        toast.success(`Coupon "${couponPayload.coupon.code}" applied! Saved $${discountAmt.toFixed(2)}`);
         setPromoInput('');
-      } else if (code === 'FREESHIP') {
+      } else {
+        setPromoError(`Coupon code "${code}" is invalid or expired.`);
+      }
+    } catch (err: unknown) {
+      if (code === 'FREESHIP') {
         setAppliedPromo({
           code: 'FREESHIP',
           type: 'free_shipping',
@@ -473,32 +669,13 @@ export default function CheckoutPage() {
         });
         toast.success('Free Freight Shipping discount applied!');
         setPromoInput('');
-      } else if (code === 'SAVE50' || code === 'LIQUIDATION50') {
-        setAppliedPromo({
-          code,
-          type: 'fixed',
-          value: 50,
-          amount: 50,
-        });
-        toast.success('$50 Liquidation credit applied!');
-        setPromoInput('');
-      } else if (code === 'BULK100' || code === 'PALLET100') {
-        if (subtotal >= 800) {
-          setAppliedPromo({
-            code,
-            type: 'fixed',
-            value: 100,
-            amount: 100,
-          });
-          toast.success('$100 Bulk Lot discount applied!');
-          setPromoInput('');
-        } else {
-          setPromoError('BULK100 requires a minimum order subtotal of $800.00');
-        }
       } else {
-        setPromoError(`Coupon code "${code}" is invalid or expired.`);
+        const msg = err instanceof Error ? err.message : `Coupon code "${code}" is invalid or expired.`;
+        setPromoError(msg);
       }
-    }, 400);
+    } finally {
+      setIsApplyingPromo(false);
+    }
   };
 
   const handleRemovePromo = () => {
@@ -509,55 +686,159 @@ export default function CheckoutPage() {
 
   // ── Order Placement ─────────────────────────────────────────────────────────
   const handleCompleteOrder = async () => {
+    // 1. Prevent duplicate submission while already processing or after placement
+    if (isProcessing || isOrderSubmitted) return;
+
+    // 2. Validate essential contact and shipping fields
+    if (!formData.email || !formData.firstName || !formData.lastName || !formData.address || !formData.city || !formData.zip) {
+      toast.error('Please complete all required shipping and contact details.');
+      setActiveStep(1);
+      return;
+    }
+
+    if (!selectedPaymentMethod) {
+      toast.error('Please select a payment method.');
+      setActiveStep(3);
+      return;
+    }
+
+    if (cart.length === 0) {
+      toast.error('Your cart contains no items.');
+      return;
+    }
+
     setIsProcessing(true);
+    setOrderSubmissionError(null);
 
     const fullShippingAddress = `${formData.address}${formData.suite ? ', ' + formData.suite : ''}, ${formData.city}, ${formData.state} ${formData.zip}, ${formData.country}`;
-    const orderNumber = `LP-${Math.floor(100000 + Math.random() * 900000)}`;
+    const now = new Date();
 
-    const orderData = {
-      orderId: orderNumber,
-      email: formData.email,
-      recipientName: `${formData.firstName} ${formData.lastName}`,
-      company: formData.company || undefined,
-      phone: formData.phone,
+    const formattedDate =
+      now.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }) +
+      ', ' +
+      now.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+
+    const activePaymentOption =
+      PAYMENT_OPTIONS.find((p) => p.id === selectedPaymentMethod) || PAYMENT_OPTIONS[0];
+
+    const orderPayload = {
+      items: cart.map((i) => ({ variantId: i.id, quantity: i.qty })),
+      shippingMethodId: activeShippingMethod.id,
+      couponCode: appliedPromo?.code || undefined,
+      paymentMethod: activePaymentOption.id,
+      customerEmail: formData.email.trim(),
+      customerName: `${formData.firstName.trim()} ${formData.lastName.trim()}`,
+      customerPhone: formData.phone?.trim() || undefined,
+      company: formData.company?.trim() || undefined,
       shippingAddress: fullShippingAddress,
-      shippingMethod: activeShippingMethod.name,
-      shippingCost,
-      subtotal,
-      discount: discountAmount,
-      tax: taxes,
-      total,
-      items: cart,
-      paymentMethod: `Credit Card (•••• ${cardNumber.replace(/\s+/g, '').slice(-4) || '4242'})`,
-      deliveryNotes: formData.deliveryNotes || undefined,
-      createdAt: new Date().toISOString(),
+      deliveryNotes: formData.deliveryNotes?.trim() || undefined,
     };
 
     try {
+      const idempotencyKey = `order-checkout-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+
+      interface CreatedOrderResponse {
+        id: string;
+        orderNumber?: string;
+        total?: number;
+      }
+
+      let response: Awaited<ReturnType<typeof apiFetch<CreatedOrderResponse>>> | null = null;
+      let lastSubmitErr: unknown = null;
+
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          response = await apiFetch<CreatedOrderResponse>('/orders', {
+            method: 'POST',
+            headers: {
+              'x-idempotency-key': idempotencyKey,
+            },
+            body: JSON.stringify(orderPayload),
+          });
+          lastSubmitErr = null;
+          break;
+        } catch (submitErr: unknown) {
+          lastSubmitErr = submitErr;
+          const status =
+            typeof submitErr === 'object' &&
+            submitErr !== null &&
+            'status' in submitErr &&
+            typeof (submitErr as { status?: unknown }).status === 'number'
+              ? (submitErr as { status: number }).status
+              : 0;
+          const isTransientStatus = status === 503 || status === 502 || status === 504;
+          if (!isTransientStatus || attempt === 3) {
+            throw submitErr;
+          }
+          await new Promise((resolve) => setTimeout(resolve, attempt * 800));
+        }
+      }
+
+      if (!response) {
+        throw lastSubmitErr || new Error('Unable to complete order.');
+      }
+
+      const rawResp = response as unknown as { data?: CreatedOrderResponse; id?: string };
+      const createdOrder: CreatedOrderResponse = rawResp?.data || (rawResp as CreatedOrderResponse);
+      const persistedOrderId = createdOrder?.id;
+
+      if (!persistedOrderId) {
+        throw new Error('Order creation was not acknowledged by the server. Please try again.');
+      }
+
+      // Snapshot complete order data for client continuity
+      const orderData = {
+        orderId: persistedOrderId,
+        rawOrderId: persistedOrderId,
+        email: formData.email,
+        recipientName: `${formData.firstName} ${formData.lastName}`.trim(),
+        company: formData.company || undefined,
+        phone: formData.phone,
+        shippingAddress: fullShippingAddress,
+        shippingMethod: activeShippingMethod.name,
+        shippingCost,
+        subtotal,
+        discount: discountAmount,
+        tax: taxes,
+        total: createdOrder.total ? Number(createdOrder.total) : total,
+        items: cart,
+        paymentMethod: activePaymentOption.name,
+        paymentMethodId: activePaymentOption.id,
+        paymentMethodDescription: activePaymentOption.description,
+        orderDate: formattedDate,
+        deliveryNotes: formData.deliveryNotes || undefined,
+        createdAt: now.toISOString(),
+      };
+
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('last_order', JSON.stringify(orderData));
       }
 
-      if (isLoggedIn) {
-        try {
-          await apiFetch('/orders', {
-            method: 'POST',
-            body: JSON.stringify({
-              items: cart.map((i) => ({ variantId: i.id, quantity: i.qty })),
-            }),
-          });
-        } catch (apiErr) {
-          console.warn('[Checkout] Backend order creation notice (handled gracefully):', apiErr);
-        }
-      }
+      // Mark order as submitted so empty cart page never flashes
+      setIsOrderSubmitted(true);
 
+      // Clear cart ONLY AFTER successful order persistence
       await clearCart();
+
+      // Navigate directly to success page using replace
+      router.replace(
+        `/checkout/success?orderId=${encodeURIComponent(persistedOrderId)}&email=${encodeURIComponent(formData.email.trim())}`,
+      );
+    } catch (err: unknown) {
+      const cleanMsg = getCleanErrorMessage(err, 'Failed to place order. Please review your details and try again.');
+      console.warn('[Checkout] Checkout submission warning:', cleanMsg);
+      setOrderSubmissionError(cleanMsg);
+      toast.error(cleanMsg);
       setIsProcessing(false);
-      router.push(`/checkout/success?orderId=${orderNumber}&email=${encodeURIComponent(formData.email)}`);
-    } catch (err) {
-      console.error('[Checkout] Checkout error:', err);
-      setIsProcessing(false);
-      router.push(`/checkout/success?orderId=${orderNumber}&email=${encodeURIComponent(formData.email)}`);
+      // Cart remains intact, allowing customer to retry safely
     }
   };
 
@@ -567,8 +848,24 @@ export default function CheckoutPage() {
     return `${formData.address}${formData.suite ? ', ' + formData.suite : ''}, ${formData.city}, ${formData.state} ${formData.zip}`;
   }, [formData.address, formData.suite, formData.city, formData.state, formData.zip]);
 
-  // If cart is empty
-  if (cart.length === 0) {
+  // If order was successfully submitted, show direct transition state (never flash empty cart)
+  if (isOrderSubmitted) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-32 text-center animate-in fade-in duration-300">
+        <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center text-emerald-600 mx-auto mb-6 shadow-xs border border-emerald-200">
+          <svg className="animate-spin h-8 w-8 text-emerald-600" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+          </svg>
+        </div>
+        <h1 className="text-2xl font-black text-neutral-900 mb-2">Order Confirmed!</h1>
+        <p className="text-neutral-500 text-sm">Directing to your verified order confirmation receipt...</p>
+      </div>
+    );
+  }
+
+  // If cart is empty and no order submission is in flight
+  if (cart.length === 0 && !isProcessing) {
     return (
       <div className="max-w-xl mx-auto px-4 py-24 text-center animate-in fade-in duration-500">
         <div className="w-20 h-20 bg-neutral-100 rounded-3xl flex items-center justify-center text-neutral-400 mx-auto mb-6 shadow-inner">
@@ -830,16 +1127,19 @@ export default function CheckoutPage() {
                   <label htmlFor="country" className="block text-xs font-bold text-neutral-700 mb-1 uppercase tracking-wider">
                     Country / Region <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <input
                     id="country"
+                    type="text"
+                    autoComplete="country-name"
+                    maxLength={100}
+                    placeholder="e.g. United States"
                     value={formData.country}
                     onChange={(e) => handleInputChange('country', e.target.value)}
-                    className="w-full p-3.5 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-primary focus:outline-none bg-white text-sm"
-                  >
-                    <option value="United States">United States (Lower 48 & AK/HI)</option>
-                    <option value="Canada">Canada (Freight Available)</option>
-                    <option value="Mexico">Mexico (Border Transfer)</option>
-                  </select>
+                    className={`w-full p-3.5 border rounded-xl focus:ring-2 focus:outline-none text-sm ${
+                      errors.country ? 'border-rose-400 bg-rose-50/20 focus:ring-rose-400' : 'border-neutral-300 focus:ring-primary'
+                    }`}
+                  />
+                  {errors.country && <p className="text-xs text-rose-600 mt-1 font-medium">{errors.country}</p>}
                 </div>
 
                 {/* First Name */}
@@ -957,7 +1257,7 @@ export default function CheckoutPage() {
                       errors.state ? 'border-rose-400 focus:ring-rose-400' : 'border-neutral-300 focus:ring-primary'
                     }`}
                   >
-                    {formData.country === 'Canada'
+                    {formData.country.trim().toLowerCase() === 'canada'
                       ? CANADIAN_PROVINCES.map((prov) => (
                           <option key={prov.code} value={prov.code}>
                             {prov.name} ({prov.code})
@@ -1097,10 +1397,11 @@ export default function CheckoutPage() {
               </div>
 
               <div className="space-y-3.5">
-                {SHIPPING_METHODS.map((method) => {
-                  const isSelected = selectedShippingMethodId === method.id;
+                {computedShippingMethods.map((method) => {
+                  const isSelected = selectedShippingMethodId === method.id || selectedShippingMethodId === method.code;
+                  const isPercentage = method.pricingType === 'percentage';
                   const displayPrice =
-                    appliedPromo?.type === 'free_shipping' && method.id !== 'local_pickup'
+                    appliedPromo?.type === 'free_shipping' && method.id !== 'local_pickup' && method.code !== 'local_pickup'
                       ? 0
                       : method.price;
 
@@ -1155,9 +1456,16 @@ export default function CheckoutPage() {
                         ) : displayPrice === 0 ? (
                           <span className="font-black text-emerald-600 text-sm">FREE</span>
                         ) : (
-                          <span className="font-black text-neutral-900 text-base">
-                            ${displayPrice.toFixed(2)}
-                          </span>
+                          <div>
+                            <span className="font-black text-neutral-900 text-base">
+                              ${displayPrice.toFixed(2)}
+                            </span>
+                            {isPercentage && method.rate !== undefined && (
+                              <div className="text-[10px] text-neutral-500 font-medium">
+                                ({method.rate}% of order)
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     </label>
@@ -1289,128 +1597,71 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {/* Payment Section */}
-            <section>
-              <div className="flex justify-between items-baseline mb-2">
-                <h2 className="text-xl font-bold text-neutral-900 flex items-center gap-2">
-                  <CreditCard className="w-5 h-5 text-primary" /> Payment Method
-                </h2>
-                <span className="text-xs text-neutral-500 flex items-center gap-1">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" /> 256-Bit SSL Encrypted
-                </span>
+            {/* Payment Section matching Image 3 */}
+            <section className="space-y-6">
+              <div>
+                <h2 className="text-2xl font-black text-neutral-900 tracking-tight">Choose Payment Method</h2>
+                <p className="text-xs text-neutral-500 mt-1">
+                  Select your preferred payment method. Your order will be confirmed once we receive your payment (manually).
+                </p>
               </div>
-              <p className="text-xs text-neutral-500 mb-4">
-                All transactions are secure, encrypted, and processed via Stripe Wholesale Gateway.
-              </p>
 
-              <div className="border border-neutral-200 rounded-2xl overflow-hidden shadow-xs">
-                <div className="p-4 bg-neutral-50 border-b border-neutral-200 flex justify-between items-center">
-                  <span className="text-sm font-bold text-neutral-900 flex items-center gap-2">
-                    <CreditCard className="w-4 h-4 text-primary" /> Credit or Debit Card
-                  </span>
-                  <div className="flex gap-1.5">
-                    <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-neutral-200 text-neutral-700">
-                      VISA
-                    </span>
-                    <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-neutral-200 text-neutral-700">
-                      MC
-                    </span>
-                    <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-neutral-200 text-neutral-700">
-                      AMEX
-                    </span>
-                    <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-neutral-200 text-neutral-700">
-                      DISCOVER
-                    </span>
+              {/* Payment Methods List */}
+              <div className="space-y-3">
+                {PAYMENT_OPTIONS.map((opt) => {
+                  const isSelected = selectedPaymentMethod === opt.id;
+                  const Icon = opt.icon;
+                  return (
+                    <label
+                      key={opt.id}
+                      onClick={() => setSelectedPaymentMethod(opt.id)}
+                      className={`flex items-center gap-4 p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-50/25 ring-1 ring-blue-600 shadow-2xs'
+                          : 'border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/60 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-center pl-1 shrink-0">
+                        <div
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${
+                            isSelected ? 'border-blue-600 bg-white' : 'border-neutral-300 bg-white'
+                          }`}
+                        >
+                          {isSelected && <div className="w-2.5 h-2.5 rounded-full bg-blue-600" />}
+                        </div>
+                      </div>
+
+                      <div className="w-12 h-12 rounded-xl bg-neutral-100 flex items-center justify-center text-neutral-800 shrink-0 border border-neutral-200/60">
+                        <Icon className="w-6 h-6 text-neutral-800 stroke-[1.8]" />
+                      </div>
+
+                      <div className="flex-1 min-w-0 pr-2">
+                        <p className="text-sm font-bold text-neutral-900 leading-snug">{opt.name}</p>
+                        <p className="text-xs text-neutral-500 mt-0.5 leading-relaxed">{opt.description}</p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {/* Notice Box matching Image 3 */}
+              <div className="p-4 bg-blue-50/70 border border-blue-100 rounded-2xl flex items-start gap-3.5 text-xs text-blue-900">
+                <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 mt-0.5 font-black text-[11px]">
+                  !
+                </div>
+                <p className="leading-relaxed font-medium">
+                  After you place your order, you will receive a confirmation email with the order details and payment instructions (if applicable).
+                </p>
+              </div>
+              {orderSubmissionError && (
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-xs text-rose-800 animate-in fade-in">
+                  <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <h6 className="font-bold">Unable to complete order</h6>
+                    <p className="mt-0.5 text-rose-700">{orderSubmissionError}</p>
                   </div>
                 </div>
-
-                <div className="p-4 space-y-3 bg-white">
-                  <div>
-                    <label htmlFor="cardNum" className="block text-xs font-bold text-neutral-700 mb-1 uppercase tracking-wider">
-                      Card Number
-                    </label>
-                    <input
-                      id="cardNum"
-                      type="text"
-                      placeholder="4242 •••• •••• 4242"
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(e.target.value)}
-                      className="w-full p-3.5 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-primary focus:outline-none text-sm font-mono"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="cardExp" className="block text-xs font-bold text-neutral-700 mb-1 uppercase tracking-wider">
-                        Expiration (MM / YY)
-                      </label>
-                      <input
-                        id="cardExp"
-                        type="text"
-                        placeholder="MM / YY"
-                        value={cardExp}
-                        onChange={(e) => setCardExp(e.target.value)}
-                        className="w-full p-3.5 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-primary focus:outline-none text-sm font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="cardCvc" className="block text-xs font-bold text-neutral-700 mb-1 uppercase tracking-wider">
-                        Security Code (CVC)
-                      </label>
-                      <input
-                        id="cardCvc"
-                        type="text"
-                        placeholder="CVC"
-                        maxLength={4}
-                        value={cardCvc}
-                        onChange={(e) => setCardCvc(e.target.value)}
-                        className="w-full p-3.5 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-primary focus:outline-none text-sm font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="cardName" className="block text-xs font-bold text-neutral-700 mb-1 uppercase tracking-wider">
-                      Name on Card
-                    </label>
-                    <input
-                      id="cardName"
-                      type="text"
-                      placeholder="e.g. Marcus Vance"
-                      value={cardName}
-                      onChange={(e) => setCardName(e.target.value)}
-                      className="w-full p-3.5 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-primary focus:outline-none text-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Billing Address Selection */}
-            <section className="space-y-3">
-              <h3 className="text-sm font-bold text-neutral-900 uppercase tracking-wider">Billing Address</h3>
-              <div className="border border-neutral-200 rounded-2xl overflow-hidden divide-y divide-neutral-200">
-                <label className="flex items-center gap-3 p-4 bg-white cursor-pointer select-none">
-                  <input
-                    type="radio"
-                    name="billing_option"
-                    checked={billingSameAsShipping}
-                    onChange={() => setBillingSameAsShipping(true)}
-                    className="w-4 h-4 text-primary focus:ring-primary"
-                  />
-                  <span className="text-sm font-semibold text-neutral-900">Same as shipping address</span>
-                </label>
-                <label className="flex items-center gap-3 p-4 bg-white cursor-pointer select-none">
-                  <input
-                    type="radio"
-                    name="billing_option"
-                    checked={!billingSameAsShipping}
-                    onChange={() => setBillingSameAsShipping(false)}
-                    className="w-4 h-4 text-primary focus:ring-primary"
-                  />
-                  <span className="text-sm font-semibold text-neutral-900">Use a different billing address</span>
-                </label>
-              </div>
+              )}
             </section>
 
             {/* Step 3 Actions */}
@@ -1429,7 +1680,7 @@ export default function CheckoutPage() {
                 type="button"
                 onClick={handleCompleteOrder}
                 disabled={isProcessing || cart.length === 0}
-                className="w-full sm:w-auto px-10 py-4.5 bg-primary text-white font-black text-base rounded-xl shadow-xl shadow-primary/25 hover:-translate-y-0.5 hover:shadow-2xl transition-all disabled:opacity-60 disabled:hover:translate-y-0 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto px-10 py-4.5 bg-[#0f172a] hover:bg-[#1e293b] text-white font-black text-base rounded-xl shadow-xl shadow-neutral-950/20 hover:-translate-y-0.5 hover:shadow-2xl transition-all disabled:opacity-60 disabled:hover:translate-y-0 flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isProcessing ? (
                   <>
@@ -1437,10 +1688,12 @@ export default function CheckoutPage() {
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                     </svg>
-                    Authorizing Payment...
+                    Placing Order...
                   </>
                 ) : (
-                  <>Authorize & Pay ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</>
+                  <>
+                    Place Order <ArrowRight className="w-4 h-4" />
+                  </>
                 )}
               </button>
             </div>
@@ -1617,17 +1870,6 @@ export default function CheckoutPage() {
                 </span>
               </div>
             </div>
-          </div>
-
-          {/* Secure Trust Guarantee */}
-          <div className="pt-4 border-t border-neutral-200 text-xs text-neutral-500 space-y-2">
-            <div className="flex items-center gap-2 text-neutral-700 font-medium">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Commercial Freight Carrier Guarantee & Manifest Validation</span>
-            </div>
-            <p className="text-[11px] leading-relaxed text-neutral-400">
-              Upon checkout completion, your pallet inventory is securely locked and staged at the distribution warehouse. A carrier tracking BOL is issued within 24 hours.
-            </p>
           </div>
         </div>
       </div>

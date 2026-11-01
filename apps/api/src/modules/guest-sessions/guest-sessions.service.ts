@@ -233,34 +233,48 @@ export class GuestSessionsService {
     variantId: string,
     quantity: number,
   ) {
-    // Validate variant exists and has sufficient stock
-    const variant = await this.prisma.productVariant.findUnique({
-      where: { id: variantId },
-      select: { id: true, stock: true, product: { select: { status: true } } },
+    /**
+     * Resolve the variant server-side. Storefront cards (PalletCard, product
+     * detail, wishlist) identify listings by product ID, so — matching
+     * CartsService.addItem — we accept either a variant ID or a product ID and
+     * resolve to a concrete variant (oldest first for determinism).
+     */
+    const variant = await this.prisma.productVariant.findFirst({
+      where: {
+        OR: [{ id: variantId }, { productId: variantId }],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        stock: true,
+        product: { select: { status: true, deletedAt: true } },
+      },
     });
 
     if (!variant) throw new NotFoundException('Product variant not found');
-    if (variant.product.status !== 'Active') {
+    if (variant.product.status !== 'Active' || variant.product.deletedAt !== null) {
       throw new BadRequestException('This product is no longer available');
     }
 
     const cart = await this.getOrCreateCart(sessionId);
 
-    // Check item count limit
-    const itemCount = await this.prisma.guestCartItem.count({
-      where: { guestCartId: cart.id },
-    });
-    if (itemCount >= MAX_GUEST_CART_ITEMS) {
-      throw new BadRequestException(
-        `Guest cart is limited to ${MAX_GUEST_CART_ITEMS} items`,
-      );
-    }
-
-    // Upsert: increment quantity if item already exists
+    // Upsert: increment quantity if item already exists (keyed on the RESOLVED variant ID)
     const existing = await this.prisma.guestCartItem.findUnique({
-      where: { guestCartId_variantId: { guestCartId: cart.id, variantId } },
+      where: { guestCartId_variantId: { guestCartId: cart.id, variantId: variant.id } },
       select: { id: true, quantity: true },
     });
+
+    // Check item count limit (only applies when adding a new line item)
+    if (!existing) {
+      const itemCount = await this.prisma.guestCartItem.count({
+        where: { guestCartId: cart.id },
+      });
+      if (itemCount >= MAX_GUEST_CART_ITEMS) {
+        throw new BadRequestException(
+          `Guest cart is limited to ${MAX_GUEST_CART_ITEMS} items`,
+        );
+      }
+    }
 
     const newQuantity = existing
       ? Math.min(existing.quantity + quantity, variant.stock)
@@ -277,7 +291,7 @@ export class GuestSessionsService {
       });
     } else {
       await this.prisma.guestCartItem.create({
-        data: { guestCartId: cart.id, variantId, quantity: newQuantity },
+        data: { guestCartId: cart.id, variantId: variant.id, quantity: newQuantity },
       });
     }
 

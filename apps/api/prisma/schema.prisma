@@ -19,7 +19,7 @@ model User {
   lastName       String?         @map("last_name")
   buyerType      String?         @default("Retail Buyer") @map("buyer_type")
   companyName    String?         @map("company_name")
-  phone          String?         @unique
+  phone          String?
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @default(now()) @map("updated_at")
   deletedAt      DateTime?       @map("deleted_at")
@@ -50,6 +50,7 @@ model Category {
   imageUrl  String?   @map("image_url")
   createdAt DateTime  @default(now()) @map("created_at")
   products  Product[]
+  couponCategories CouponCategory[]
 
   @@map("categories")
 }
@@ -95,6 +96,7 @@ model Product {
   category      Category?        @relation(fields: [categoryId], references: [id])
   wishlistItems WishlistItem[]
   guestWishlistItems GuestWishlistItem[]
+  couponProducts CouponProduct[]
 
   @@index([slug])
   @@index([categoryId])
@@ -194,10 +196,23 @@ model CartItem {
 }
 
 model Order {
-  id            String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  userId        String?              @map("user_id") @db.Uuid
-  total         Decimal              @db.Decimal(10, 2)
-  status        OrderStatus          @default(pending)
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId             String?              @map("user_id") @db.Uuid
+  subtotal           Decimal?             @db.Decimal(10, 2)
+  discount           Decimal?             @default(0) @db.Decimal(10, 2)
+  couponCode         String?              @map("coupon_code")
+  couponId           String?              @map("coupon_id") @db.Uuid
+  shippingCost       Decimal              @default(0) @map("shipping_cost") @db.Decimal(10, 2)
+  shippingMethodId   String?              @map("shipping_method_id") @db.Uuid
+  shippingMethodName String?              @map("shipping_method_name")
+  customerEmail      String?              @map("customer_email")
+  customerName       String?              @map("customer_name")
+  customerPhone      String?              @map("customer_phone")
+  company            String?              @map("company")
+  shippingAddress    String?              @map("shipping_address")
+  deliveryNotes      String?              @map("delivery_notes")
+  total              Decimal              @db.Decimal(10, 2)
+  status             OrderStatus          @default(pending)
   currency      String?              @default("USD")
   createdAt     DateTime             @default(now()) @map("created_at")
   updatedAt     DateTime             @default(now()) @map("updated_at")
@@ -206,8 +221,13 @@ model Order {
   user          User?                @relation(fields: [userId], references: [id])
   payment       Payment?
   shipment      Shipment?
+  shippingMethod ShippingMethod?     @relation(fields: [shippingMethodId], references: [id], onDelete: SetNull)
+  coupon        Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([customerEmail])
+  @@index([shippingMethodId])
+  @@index([couponId])
   @@index([status])
   @@index([total])
   @@index([createdAt(sort: Desc)])
@@ -283,11 +303,23 @@ model Shipment {
 }
 
 model ShippingMethod {
-  id            String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  name          String
-  price         Decimal @db.Decimal(10, 2)
-  estimatedDays Int?    @map("estimated_days")
+  id               String              @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  code             String              @unique
+  name             String
+  description      String?
+  badge            String?
+  estimatedTransit String?             @map("estimated_transit")
+  pricingType      ShippingPricingType @default(fixed) @map("pricing_type")
+  rate             Decimal             @db.Decimal(10, 2)
+  minCharge        Decimal?            @map("min_charge") @db.Decimal(10, 2)
+  maxCharge        Decimal?            @map("max_charge") @db.Decimal(10, 2)
+  isActive         Boolean             @default(true) @map("is_active")
+  sortOrder        Int                 @default(0) @map("sort_order")
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+  orders           Order[]
 
+  @@index([isActive, sortOrder])
   @@map("shipping_methods")
 }
 
@@ -316,14 +348,18 @@ model Address {
 }
 
 model Coupon {
-  id         String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  code       String        @unique
-  discount   Decimal       @db.Decimal(10, 2)
+  id         String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  code       String           @unique
+  discount   Decimal          @db.Decimal(10, 2)
   type       CouponType
-  expiresAt  DateTime?     @map("expires_at")
-  usageLimit Int?          @map("usage_limit")
-  createdAt  DateTime?     @default(now()) @map("created_at")
+  scope      CouponScope      @default(all_products)
+  expiresAt  DateTime?        @map("expires_at")
+  usageLimit Int?             @map("usage_limit")
+  createdAt  DateTime?        @default(now()) @map("created_at")
   usages     CouponUsage[]
+  products   CouponProduct[]
+  categories CouponCategory[]
+  orders     Order[]
 
   @@map("coupons")
 }
@@ -338,6 +374,28 @@ model CouponUsage {
 
   @@unique([couponId, userId])
   @@map("coupon_usage")
+}
+
+model CouponProduct {
+  couponId  String  @map("coupon_id") @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  coupon    Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([couponId, productId])
+  @@index([productId])
+  @@map("coupon_products")
+}
+
+model CouponCategory {
+  couponId   String   @map("coupon_id") @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([couponId, categoryId])
+  @@index([categoryId])
+  @@map("coupon_categories")
 }
 
 model Wishlist {
@@ -435,6 +493,17 @@ enum PaymentStatus {
 enum CouponType {
   percentage
   fixed
+}
+
+enum CouponScope {
+  all_products
+  selected_products
+  selected_categories
+}
+
+enum ShippingPricingType {
+  fixed
+  percentage
 }
 
 enum NotificationType {

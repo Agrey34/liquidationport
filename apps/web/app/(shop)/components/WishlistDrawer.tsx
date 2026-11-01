@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { X, Heart, Trash2, ShoppingCart, ArrowRight, Package, Loader2 } from 'lucide-react';
+import { X, Heart, Trash2, ShoppingCart, ArrowRight, Loader2 } from 'lucide-react';
 import { useWishlist, useCart } from '../../../lib/context/StoreContext';
 import { formatConditionLabel } from '../../../lib/condition';
 
@@ -64,7 +64,7 @@ export default function WishlistDrawer({ isOpen, onClose }: WishlistDrawerProps)
       {/* Overlay */}
       {isOpen && (
         <div 
-          className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs transition-opacity"
+          className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs transition-opacity"
           onClick={onClose}
           aria-hidden="true"
         />
@@ -72,7 +72,7 @@ export default function WishlistDrawer({ isOpen, onClose }: WishlistDrawerProps)
 
       {/* Drawer */}
       <div 
-        className={`fixed top-0 right-0 h-full w-full sm:w-[460px] bg-white z-[70] shadow-2xl transform transition-transform duration-300 ease-in-out flex flex-col ${
+        className={`fixed top-0 right-0 h-full w-full sm:w-115 bg-white z-70 shadow-2xl transform transition-transform duration-300 ease-in-out flex flex-col ${
           isOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -106,7 +106,7 @@ export default function WishlistDrawer({ isOpen, onClose }: WishlistDrawerProps)
                     <Heart className="w-8 h-8" />
                  </div>
                  <h3 className="text-xl font-bold text-neutral-900">Your wishlist is empty</h3>
-                 <p className="text-sm text-neutral-500 max-w-[260px]">
+                 <p className="text-sm text-neutral-500 max-w-65">
                    Click the heart icon on any pallet listing to save lots you want to track or buy later.
                  </p>
                  <Link
@@ -125,9 +125,9 @@ export default function WishlistDrawer({ isOpen, onClose }: WishlistDrawerProps)
                    <div key={pallet.id} className="bg-white border border-neutral-200 rounded-2xl p-4 flex gap-4 group shadow-2xs hover:shadow-xs transition-shadow relative">
                       <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 border border-neutral-100 shrink-0 flex items-center justify-center">
                          {imgSrc.startsWith('http') ? (
-                           <img src={imgSrc} alt={pallet.title} className="w-full h-full object-cover" />
+                           <Image src={imgSrc} alt={pallet.title} fill unoptimized className="object-cover" sizes="80px" />
                          ) : (
-                           <Image src={imgSrc} fill alt={pallet.title} className="object-cover mix-blend-multiply" sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" />
+                           <Image src={imgSrc} fill alt={pallet.title} className="object-cover mix-blend-multiply" sizes="80px" />
                          )}
                       </div>
                       

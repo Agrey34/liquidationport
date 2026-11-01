@@ -7,10 +7,12 @@ import { usePathname } from 'next/navigation';
 const navItems = [
   { name: 'Dashboard', href: '/admin', icon: 'fi fi-rr-apps' },
   { name: 'Orders', href: '/admin/orders', icon: 'fi fi-rr-shopping-bag' },
+  { name: 'Shipping', href: '/admin/shipping', icon: 'fi fi-rr-truck-side' },
   { name: 'Returns', href: '/admin/returns', icon: 'fi fi-rr-arrow-turn-down-left' },
   { name: 'Products', href: '/admin/products', icon: 'fi fi-rr-box' },
   { name: 'Categories', href: '/admin/categories', icon: 'fi fi-rr-folder-tree' },
   { name: 'Reviews', href: '/admin/reviews', icon: 'fi fi-rr-comment-alt-middle' },
+  { name: 'Support Chat', href: '/admin/support', icon: 'fi fi-rr-messages' },
   { name: 'Users', href: '/admin/users', icon: 'fi fi-rr-users' },
   { name: 'Coupons', href: '/admin/coupons', icon: 'fi fi-rr-ticket' },
   { name: 'Storefront', href: '/admin/storefront', icon: 'fi fi-rr-layout-fluid' },
@@ -98,7 +100,7 @@ export default function AdminSidebar() {
 
 
       {/* ===== DESKTOP: Collapsible Sidebar ===== */}
-      <div className={`hidden md:flex bg-white border-r border-neutral-200 h-full flex-col shadow-sm shrink-0 transition-all duration-300 relative ${isCollapsed ? 'w-[84px]' : 'w-64'}`}>
+      <div className={`hidden md:flex bg-white border-r border-neutral-200 h-full flex-col shadow-sm shrink-0 transition-all duration-300 relative ${isCollapsed ? 'w-21' : 'w-64'}`}>
         
     
         <button  onClick={() => setIsCollapsed(!isCollapsed)} className="absolute -right-3.5 top-20 bg-white border border-neutral-200 rounded-full p-1.5 shadow-sm text-neutral-500 hover:text-neutral-900 z-50 transition-colors flex items-center justify-center">

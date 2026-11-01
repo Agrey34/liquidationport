@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
+import Image from 'next/image';
 import { 
   Menu, 
   Search, 
@@ -11,9 +11,7 @@ import {
   Facebook, 
   Linkedin, 
   Youtube, 
-  Package, 
-  ChevronRight, 
-  ChevronLeft,
+  ChevronRight,
   Sparkles,
   Smartphone,
   Tablet,
@@ -32,7 +30,6 @@ import {
   StorefrontConfig,
   DEFAULT_STOREFRONT_CONFIG,
   BrandLogoItem,
-  BenefitItem,
 } from '../../../lib/types/storefront';
 
 type ActiveSection = 'announcement' | 'hero' | 'categories' | 'listings' | 'benefits' | 'brands' | 'promoBanner';
@@ -389,7 +386,14 @@ export default function StorefrontCMSPage() {
         </div>
       </div>
 
-      {/* Notifications */}
+      {/* Loading & Notifications */}
+      {loading && (
+        <div className="bg-indigo-50 border border-indigo-200 text-indigo-800 px-4 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold animate-pulse">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+          <span>Loading latest storefront configuration...</span>
+        </div>
+      )}
+
       {saveSuccess && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl flex items-center justify-between animate-in fade-in slide-in-from-top-2">
           <div className="flex items-center gap-2 text-sm font-semibold">
@@ -480,7 +484,7 @@ export default function StorefrontCMSPage() {
                     <div className="flex items-center justify-center bg-gray-200 text-gray-700 h-10 w-10 rounded-full">
                       <Menu className="h-5 w-5" />
                     </div>
-                    <span className="text-[#150050] text-3xl font-bold tracking-tight">
+                    <span className="text-primary text-3xl font-bold tracking-tight">
                       Liquidation port
                     </span>
                   </div>
@@ -506,13 +510,13 @@ export default function StorefrontCMSPage() {
                   {/* Right: Region & Auth */}
                   <div className="flex items-center space-x-5 shrink-0">
                     <div className="hidden sm:flex items-center text-sm font-medium text-gray-800 gap-1">
-                      <img src="/country-flags/usa.png" alt="USA" className="w-5 h-5 object-contain inline-block" />
+                      <Image src="/country-flags/usa.png" alt="USA" width={20} height={20} className="w-5 h-5 object-contain inline-block" />
                       <span>USA</span>
                       <ChevronDown className="h-4 w-4 opacity-60" />
                     </div>
                     <div className="hidden sm:flex items-center space-x-4">
                       <span className="text-sm font-bold text-gray-800">Log in</span>
-                      <span className="text-sm font-bold text-[#150050] border border-[#150050] px-4 py-2 rounded">
+                      <span className="text-sm font-bold text-primary border border-primary px-4 py-2 rounded">
                         Sign up
                       </span>
                     </div>
@@ -527,7 +531,7 @@ export default function StorefrontCMSPage() {
             {/* 3. EXACT HERO SECTION */}
             <div
               onClick={() => handleSelectSection('hero')}
-              className={`relative bg-[#f5f5f5] flex items-center pt-16 pb-20 overflow-hidden min-h-[500px] cursor-pointer transition-all group border-2 ${
+              className={`relative bg-secondary flex items-center pt-16 pb-20 overflow-hidden min-h-125 cursor-pointer transition-all group border-2 ${
                 selectedSection === 'hero'
                   ? 'border-indigo-600 ring-2 ring-indigo-300 z-30'
                   : 'border-transparent hover:border-indigo-400'
@@ -540,11 +544,6 @@ export default function StorefrontCMSPage() {
               <div className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex flex-col md:flex-row items-center justify-between">
                 {/* Left: Text Content */}
                 <div className="w-full md:w-5/12 z-10 md:pr-10 lg:pl-12 space-y-4">
-                  {config.hero.badgeText && (
-                    <span className="inline-flex items-center gap-1 px-3 py-1 bg-white border border-neutral-200 text-neutral-800 rounded-full text-xs font-bold shadow-2xs">
-                      {config.hero.badgeText}
-                    </span>
-                  )}
 
                   <h1 className="text-4xl sm:text-5xl font-['Roboto',sans-serif] font-bold tracking-tight text-gray-900 leading-[1.1] whitespace-pre-line">
                     {config.hero.headline}
@@ -555,7 +554,7 @@ export default function StorefrontCMSPage() {
                   </p>
 
                   <div className="mt-8 flex flex-col sm:flex-row gap-4 pt-2">
-                    <span className="inline-flex items-center justify-center px-8 py-3.5 border border-transparent text-sm font-bold rounded text-white bg-[#150050] hover:bg-[#2d108d] shadow-sm">
+                    <span className="inline-flex items-center justify-center px-8 py-3.5 border border-transparent text-sm font-bold rounded text-white bg-primary hover:bg-accent shadow-sm">
                       {config.hero.primaryCtaText || 'Get started'}
                     </span>
                     {config.hero.secondaryCtaText && (
@@ -567,11 +566,14 @@ export default function StorefrontCMSPage() {
                 </div>
 
                 {/* Right: Graphic / Truck Image */}
-                <div className="w-full md:w-7/12 mt-12 md:mt-0 relative flex justify-end min-h-[340px] md:min-h-[440px]">
-                  <img
+                <div className="w-full md:w-7/12 mt-12 md:mt-0 relative flex justify-end min-h-85 md:min-h-110">
+                  <Image
                     src={heroImageSrc}
                     alt="Liquidation logistics"
-                    className="object-contain object-right drop-shadow-2xl max-h-[440px] w-auto max-w-full"
+                    width={600}
+                    height={440}
+                    unoptimized
+                    className="object-contain object-right drop-shadow-2xl max-h-110 w-auto max-w-full"
                   />
                 </div>
               </div>
@@ -595,7 +597,7 @@ export default function StorefrontCMSPage() {
                   <h2 className="text-2xl font-bold tracking-tight text-gray-900">
                     Explore Liquidation by Category
                   </h2>
-                  <span className="text-xs font-bold text-[#150050] flex items-center gap-1">
+                  <span className="text-xs font-bold text-primary flex items-center gap-1">
                     View All Categories <ChevronRight className="w-3.5 h-3.5" />
                   </span>
                 </div>
@@ -604,7 +606,7 @@ export default function StorefrontCMSPage() {
                   {PREVIEW_CATEGORIES.map((cat, idx) => (
                     <div key={idx} className="flex flex-col items-center shrink-0 w-28 text-center group/cat">
                       <div className="w-20 h-20 rounded-2xl bg-neutral-100 flex items-center justify-center p-3 border border-neutral-200/80 mb-2 group-hover/cat:scale-105 transition-transform">
-                        <img src={cat.image} alt={cat.name} className="w-full h-full object-contain" />
+                        <Image src={cat.image} alt={cat.name} width={64} height={64} className="w-full h-full object-contain" />
                       </div>
                       <span className="text-xs font-bold text-neutral-800 line-clamp-2">{cat.name}</span>
                     </div>
@@ -632,7 +634,7 @@ export default function StorefrontCMSPage() {
                     <h2 className="text-2xl font-bold tracking-tight text-gray-900">Featured Liquidation Lots</h2>
                     <p className="text-sm text-neutral-500 mt-1">High-demand manifested customer returns & overstock pallets ready to ship.</p>
                   </div>
-                  <span className="text-sm font-bold text-[#150050] hover:underline">View All Pallets →</span>
+                  <span className="text-sm font-bold text-primary hover:underline">View All Pallets →</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -642,7 +644,7 @@ export default function StorefrontCMSPage() {
                       className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm overflow-hidden flex flex-col group/card hover:shadow-md transition-all"
                     >
                       <div className="relative h-48 bg-neutral-100 overflow-hidden">
-                        <img src={pallet.image} alt={pallet.name} className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-300" />
+                        <Image src={pallet.image} alt={pallet.name} fill unoptimized className="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-300" sizes="300px" />
                         <span className="absolute top-3 left-3 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-sm">
                           {pallet.conditionGrade}
                         </span>
@@ -657,7 +659,7 @@ export default function StorefrontCMSPage() {
                             <span className="text-[10px] text-neutral-400 block line-through">Est. MSRP ${pallet.msrp.toLocaleString()}</span>
                             <span className="text-base font-black text-neutral-900">${pallet.price.toLocaleString()}</span>
                           </div>
-                          <span className="px-3 py-1.5 bg-[#150050] text-white rounded-lg text-xs font-bold">
+                          <span className="px-3 py-1.5 bg-primary text-white rounded-lg text-xs font-bold">
                             View Pallet
                           </span>
                         </div>
@@ -693,7 +695,7 @@ export default function StorefrontCMSPage() {
                       return (
                         <div key={benefit.id || benefit.title} className="flex flex-col items-start text-left">
                           <div className="relative h-24 w-28 mb-6 flex items-center justify-start">
-                            <img src={iconSrc} alt={benefit.title} className="max-h-20 w-auto object-contain" />
+                            <Image src={iconSrc} alt={benefit.title} width={112} height={80} className="max-h-20 w-auto object-contain" />
                           </div>
                           <h3 className="text-xl font-bold leading-7 text-[#111] mb-3">{benefit.title}</h3>
                           <p className="text-[15px] leading-relaxed text-[#555]">{benefit.description}</p>
@@ -708,7 +710,7 @@ export default function StorefrontCMSPage() {
             {/* 7. EXACT FEATURED LIQUIDATORS / BRANDS */}
             <div
               onClick={() => handleSelectSection('brands')}
-              className={`bg-[#f5f5f5] pb-16 pt-12 cursor-pointer transition-all relative group border-2 ${
+              className={`bg-secondary pb-16 pt-12 cursor-pointer transition-all relative group border-2 ${
                 selectedSection === 'brands'
                   ? 'border-indigo-600 ring-2 ring-indigo-300 z-30'
                   : 'border-transparent hover:border-indigo-400'
@@ -730,7 +732,7 @@ export default function StorefrontCMSPage() {
                       className="flex flex-col justify-center shrink-0 w-64 h-48 bg-white rounded-xl shadow-sm border border-gray-100 transition-shadow hover:shadow-md items-center p-6 text-center"
                     >
                       <div className="h-16 w-32 relative mb-2 flex items-center justify-center">
-                        <img src={brand.logoUrl} alt={brand.name} className="object-contain max-h-14 w-auto grayscale" />
+                        <Image src={brand.logoUrl} alt={brand.name} width={128} height={56} unoptimized className="object-contain max-h-14 w-auto grayscale" />
                       </div>
                       <p className="font-bold text-sm text-neutral-900 mt-1">{brand.name}</p>
                       {brand.discountText && (
@@ -795,14 +797,14 @@ export default function StorefrontCMSPage() {
                         placeholder="Email"
                         className="w-full grow rounded border border-gray-300 bg-white px-3 py-1.5 text-[14px] text-[#111] placeholder-gray-500"
                       />
-                      <button className="whitespace-nowrap rounded border border-[#150050] bg-white px-5 py-1.5 text-[13px] font-bold text-[#150050]">
+                      <button className="whitespace-nowrap rounded border border-primary bg-white px-5 py-1.5 text-[13px] font-bold text-primary">
                         Sign up
                       </button>
                     </div>
                     <p className="text-[13px] text-[#333] mb-6">
                       Sign up now to receive exclusive member&apos;s only discounts.
                     </p>
-                    <div className="flex items-center space-x-4 mb-8 text-[#150050]">
+                    <div className="flex items-center space-x-4 mb-8 text-primary">
                       <Facebook size={22} className="fill-current" />
                       <Linkedin size={22} className="fill-current" />
                       <Youtube size={24} className="fill-current" />
@@ -1102,9 +1104,12 @@ export default function StorefrontCMSPage() {
                   
                   <div className="flex items-center gap-3">
                     <div className="w-16 h-12 bg-white border border-neutral-200 rounded-lg overflow-hidden shrink-0 flex items-center justify-center p-1">
-                      <img
+                      <Image
                         src={heroImageSrc}
                         alt="Hero preview"
+                        width={64}
+                        height={48}
+                        unoptimized
                         className="w-full h-full object-contain"
                       />
                     </div>
@@ -1236,14 +1241,14 @@ export default function StorefrontCMSPage() {
                 </div>
 
                 {/* Brands List */}
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                <div className="space-y-2.5 max-h-95 overflow-y-auto pr-1">
                   {config.brands.brands.map((brand) => (
                     <div
                       key={brand.id}
                       className="p-3 border border-neutral-200 rounded-2xl bg-neutral-50 flex items-center gap-3"
                     >
                       <div className="w-12 h-10 bg-white border border-neutral-200 rounded-lg flex items-center justify-center p-1 shrink-0">
-                        <img src={brand.logoUrl} alt={brand.name} className="max-h-7 max-w-full object-contain" />
+                        <Image src={brand.logoUrl} alt={brand.name} width={48} height={28} unoptimized className="max-h-7 max-w-full object-contain" />
                       </div>
                       <div className="flex-1 min-w-0 grid grid-cols-2 gap-2">
                         <input
@@ -1282,14 +1287,19 @@ export default function StorefrontCMSPage() {
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
+                          disabled={isUploadingBrand === brand.id}
                           onClick={() => {
                             setTargetBrandIdForUpload(brand.id);
                             brandFileInputRef.current?.click();
                           }}
-                          className="p-1.5 text-neutral-600 hover:text-neutral-900 bg-white border border-neutral-200 rounded-lg text-xs cursor-pointer"
+                          className="p-1.5 text-neutral-600 hover:text-neutral-900 bg-white border border-neutral-200 rounded-lg text-xs cursor-pointer disabled:opacity-50"
                           title="Upload logo to Cloudflare R2"
                         >
-                          <UploadCloud className="w-3.5 h-3.5" />
+                          {isUploadingBrand === brand.id ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                          ) : (
+                            <UploadCloud className="w-3.5 h-3.5" />
+                          )}
                         </button>
                         <button
                           type="button"
@@ -1331,7 +1341,7 @@ export default function StorefrontCMSPage() {
                   />
                 </div>
 
-                <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                <div className="space-y-3 max-h-95 overflow-y-auto pr-1">
                   {config.benefits.items.map((item, idx) => (
                     <div key={item.id} className="p-3.5 border border-neutral-200 rounded-2xl bg-neutral-50 space-y-2">
                       <span className="text-[11px] font-bold text-neutral-400 uppercase">Benefit #{idx + 1}</span>

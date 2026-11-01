@@ -18,6 +18,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { StorageService, ASSET_FOLDER_MAP } from './storage.service';
 import { PrismaService } from '../../database/prisma.service';
 import { SupabaseAuthGuard } from '../../common/guards/supabase-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { Response } from 'express';
 import { Readable } from 'stream';
 import type { ReadableStream as WebReadableStream } from 'stream/web';
@@ -61,7 +63,8 @@ export class StorageController {
   // Accepts a file + type ('product' | 'category' | 'marketing') and uploads
   // to the correct Cloudflare R2 folder. Returns absolute public URL.
   // ────────────────────────────────────────────────────────────────────────────
-  @UseGuards(SupabaseAuthGuard)
+  @UseGuards(SupabaseAuthGuard, RolesGuard)
+  @Roles('admin', 'super_admin')
   @Post('admin/upload-public')
   @UseInterceptors(FileInterceptor('image'))
   async uploadPublicAsset(
@@ -125,7 +128,8 @@ export class StorageController {
   // POST /shop/admin/product (legacy - kept for backward compatibility)
   // Receives an uploaded multipart image, uploads to Cloudflare R2 'products/'
   // ────────────────────────────────────────────────────────────────────────────
-  @UseGuards(SupabaseAuthGuard)
+  @UseGuards(SupabaseAuthGuard, RolesGuard)
+  @Roles('admin', 'super_admin')
   @Post('admin/product')
   @UseInterceptors(FileInterceptor('image'))
   async uploadProductImage(

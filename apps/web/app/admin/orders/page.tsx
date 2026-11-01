@@ -50,9 +50,9 @@ export default function OrdersPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   // ── Fetch Orders from Live API ────────────────────────────────────────────
-  const fetchOrders = useCallback(async (signal?: AbortSignal) => {
+  const fetchOrders = useCallback(async (signal?: AbortSignal, silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const params = new URLSearchParams({
         page: page.toString(),
@@ -72,7 +72,7 @@ export default function OrdersPage() {
         : (Array.isArray(rawRes?.data) ? rawRes.data : []);
       setOrders(ordersList);
       setTotalPages(rawRes?.totalPages || 1);
-      setTotalOrdersCount(rawRes?.total || ordersList.length);
+      setTotalOrdersCount(rawRes?.total ?? ordersList.length);
       if (rawRes?.kpis) {
         setKpis(rawRes.kpis);
       }
@@ -85,9 +85,11 @@ export default function OrdersPage() {
         return;
       }
       console.error('Failed to load orders:', err);
-      setError(getCleanErrorMessage(err, 'Unable to load orders. Please try again shortly.'));
+      if (!silent) {
+        setError(getCleanErrorMessage(err, 'Unable to load orders. Please try again shortly.'));
+      }
     } finally {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && !silent) {
         setLoading(false);
       }
     }
@@ -96,12 +98,31 @@ export default function OrdersPage() {
   useEffect(() => {
     const controller = new AbortController();
     const handler = setTimeout(() => {
-      fetchOrders(controller.signal);
+      void fetchOrders(controller.signal);
     }, 250);
 
     return () => {
       clearTimeout(handler);
       controller.abort();
+    };
+  }, [fetchOrders]);
+
+  // Automatically sync when switching back from database / another tab
+  useEffect(() => {
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchOrders(undefined, true);
+      }
+    };
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const interval = setInterval(onFocusOrVisible, 15000);
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      clearInterval(interval);
     };
   }, [fetchOrders]);
 
@@ -165,10 +186,41 @@ export default function OrdersPage() {
           })
         )
       );
-      fetchOrders();
+      void fetchOrders();
     } catch (err) {
       console.error('Bulk action error:', err);
-      fetchOrders();
+      void fetchOrders();
+    }
+  };
+
+  const handleDeleteOrder = async (id: string) => {
+    setOrders(prev => prev.filter(o => o.id !== id));
+    if (drawerOrder?.id === id) {
+      setDrawerOrder(null);
+    }
+    try {
+      await apiFetch(`/orders/admin/${id}`, { method: 'DELETE' });
+      void fetchOrders();
+    } catch (err: unknown) {
+      console.error('Failed to delete order:', err);
+      void fetchOrders();
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selected);
+    if (ids.length === 0) return;
+    setSelected(new Set());
+    setOrders(prev => prev.filter(o => !ids.includes(o.id)));
+    try {
+      await apiFetch('/orders/admin', {
+        method: 'DELETE',
+        body: JSON.stringify({ ids }),
+      });
+      void fetchOrders();
+    } catch (err: unknown) {
+      console.error('Bulk delete error:', err);
+      void fetchOrders();
     }
   };
 
@@ -180,7 +232,7 @@ export default function OrdersPage() {
     { key: 'shipped',    label: 'Shipped',    count: orders.filter(o => o.status === 'shipped').length },
   ];
 
-  const PAY_STATUSES: Array<PaymentStatus | 'All'> = ['All', 'paid', 'unpaid', 'failed', 'refunded'];
+  const PAY_STATUSES: Array<PaymentStatus | 'All'> = ['All', 'pending', 'paid', 'unpaid', 'failed', 'refunded'];
 
   const exportCSV = () => {
     if (orders.length === 0) return;
@@ -359,6 +411,12 @@ export default function OrdersPage() {
                 <i className="fi fi-rr-truck-side w-3.5 h-3.5 flex items-center justify-center shrink-0" /> Mark Shipped
               </button>
               <button
+                onClick={handleBulkDelete}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg transition-colors"
+              >
+                <i className="fi fi-rr-trash w-3.5 h-3.5 flex items-center justify-center shrink-0" /> Delete Selected
+              </button>
+              <button
                 onClick={() => setSelected(new Set())}
                 className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg transition-colors"
               >
@@ -523,6 +581,7 @@ export default function OrdersPage() {
                           onView={() => setDrawerOrder(order)}
                           onUpdateStatus={(id, status) => changeStatus(id, status)}
                           onShowInvoice={() => setInvoiceOrder(order)}
+                          onDelete={(id) => handleDeleteOrder(id)}
                         />
                       </div>
                     </td>
@@ -579,6 +638,14 @@ export default function OrdersPage() {
           order={drawerOrder}
           onClose={() => setDrawerOrder(null)}
           onStatusChange={changeStatus}
+          onEmailDeliveryChange={(id, emailDelivery) => {
+            setOrders((prev) =>
+              prev.map((o) => (o.id === id ? { ...o, emailDelivery } : o)),
+            );
+            setDrawerOrder((prev) =>
+              prev && prev.id === id ? { ...prev, emailDelivery } : prev,
+            );
+          }}
         />
       )}
 

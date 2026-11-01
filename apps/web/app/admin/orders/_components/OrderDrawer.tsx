@@ -1,15 +1,167 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
-import { AppOrder, OrderStatus } from '../types';
+import {
+  AdminEmailDeliveryInfo,
+  AppOrder,
+  EmailDeliveryStatus,
+  OrderStatus,
+} from '../types';
 import { OrderBadge, PaymentBadge } from './OrderBadges';
+import { apiFetch } from '../../../../lib/api';
+import { getCleanErrorMessage } from '../../../../lib/error-utils';
 
-export function OrderDrawer({ order, onClose, onStatusChange }: {
+interface AdminRetryEmailResponse {
+  success: boolean;
+  message: string;
+  emailDelivery: AdminEmailDeliveryInfo;
+}
+
+function EmailDeliveryStatusBadge({ status }: { status: EmailDeliveryStatus }) {
+  const styles: Record<EmailDeliveryStatus, string> = {
+    DELIVERED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    ACCEPTED: 'bg-blue-50 text-blue-700 border-blue-200',
+    PROCESSING: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    PENDING: 'bg-amber-50 text-amber-700 border-amber-200',
+    FAILED: 'bg-rose-50 text-rose-700 border-rose-200',
+    PERMANENT_FAILURE: 'bg-rose-100 text-rose-900 border-rose-300',
+  };
+
+  const labels: Record<EmailDeliveryStatus, string> = {
+    DELIVERED: 'Delivered',
+    ACCEPTED: 'Accepted by Provider',
+    PROCESSING: 'Processing',
+    PENDING: 'Pending',
+    FAILED: 'Failed (Retryable)',
+    PERMANENT_FAILURE: 'Permanent Failure',
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border ${styles[status] || styles.PENDING}`}
+    >
+      {labels[status] || status}
+    </span>
+  );
+}
+
+function formatIsoTimestamp(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+}
+
+export function OrderDrawer({
+  order,
+  onClose,
+  onStatusChange,
+  onEmailDeliveryChange,
+}: {
   order: AppOrder;
   onClose: () => void;
   onStatusChange: (id: string, status: OrderStatus) => void;
+  onEmailDeliveryChange?: (id: string, emailDelivery: AdminEmailDeliveryInfo) => void;
 }) {
   const [activeTab, setActiveTab] = useState<'details' | 'timeline'>('details');
+  const [emailInfo, setEmailInfo] = useState<AdminEmailDeliveryInfo>(
+    order.emailDelivery || {
+      orderId: order.id,
+      recipientEmail: order.customerEmail,
+      emailType: 'ORDER_CONFIRMATION',
+      status: 'PENDING',
+      attempts: 0,
+      maxAttempts: 3,
+      lastAttemptedAt: null,
+      lastError: null,
+      providerMessageId: null,
+      nextRetryAt: null,
+      deliveredAt: null,
+      canRetry: true,
+      customerMessage: '',
+      showResendButton: false,
+    },
+  );
+  const [retryingEmail, setRetryingEmail] = useState(false);
+  const [retryResult, setRetryResult] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (order.emailDelivery) {
+      setEmailInfo(order.emailDelivery);
+    } else {
+      let mounted = true;
+      apiFetch<AdminEmailDeliveryInfo>(
+        `/orders/admin/${encodeURIComponent(order.id)}/email-status`,
+      )
+        .then((res) => {
+          const raw = res as unknown as { data?: AdminEmailDeliveryInfo };
+          const info: AdminEmailDeliveryInfo =
+            raw?.data || (res as unknown as AdminEmailDeliveryInfo);
+          if (mounted && info && info.status) {
+            setEmailInfo(info);
+          }
+        })
+        .catch(() => {
+          // Ignore background fetch error; fallback already populated
+        });
+      return () => {
+        mounted = false;
+      };
+    }
+  }, [order.id, order.emailDelivery]);
+
+  const handleManualEmailRetry = async () => {
+    if (retryingEmail || emailInfo.status === 'PROCESSING') return;
+    setRetryingEmail(true);
+    setRetryResult(null);
+
+    try {
+      const res = await apiFetch<AdminRetryEmailResponse>(
+        `/orders/admin/${encodeURIComponent(order.id)}/retry-email`,
+        {
+          method: 'POST',
+        },
+      );
+      const raw = res as unknown as { data?: AdminRetryEmailResponse };
+      const payload: AdminRetryEmailResponse =
+        raw?.data || (res as unknown as AdminRetryEmailResponse);
+
+      if (payload?.emailDelivery) {
+        setEmailInfo(payload.emailDelivery);
+        onEmailDeliveryChange?.(order.id, payload.emailDelivery);
+      }
+
+      setRetryResult({
+        type: payload?.success ? 'success' : 'error',
+        message:
+          payload?.message ||
+          (payload?.success
+            ? 'Confirmation email retry succeeded.'
+            : 'Confirmation email retry failed.'),
+      });
+    } catch (err: unknown) {
+      setRetryResult({
+        type: 'error',
+        message: getCleanErrorMessage(
+          err,
+          'Unable to retry confirmation email. Please verify email provider settings.',
+        ),
+      });
+    } finally {
+      setRetryingEmail(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex">
@@ -168,6 +320,101 @@ export function OrderDrawer({ order, onClose, onStatusChange }: {
                   </button>
                 </div>
               )}
+
+              {/* Confirmation Email Delivery Diagnostics & Manual Retry */}
+              <div className="bg-white border border-neutral-200 rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 pb-3">
+                  <div>
+                    <h3 className="text-xs font-bold text-neutral-400 uppercase tracking-wider flex items-center gap-2">
+                      <i className="fi fi-rr-envelope text-base flex items-center justify-center shrink-0" /> Confirmation Email Delivery
+                    </h3>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      Transactional outbox &amp; Resend delivery telemetry
+                    </p>
+                  </div>
+                  <EmailDeliveryStatusBadge status={emailInfo.status} />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-100">
+                    <span className="text-neutral-400 font-semibold uppercase tracking-wider block text-[10px]">
+                      Recipient Email
+                    </span>
+                    <span className="font-semibold text-neutral-900 mt-1 block break-all">
+                      {emailInfo.recipientEmail || order.customerEmail}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-100">
+                    <span className="text-neutral-400 font-semibold uppercase tracking-wider block text-[10px]">
+                      Delivery Attempts
+                    </span>
+                    <span className="font-bold text-neutral-900 mt-1 block">
+                      {emailInfo.attempts} / {emailInfo.maxAttempts}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-100">
+                    <span className="text-neutral-400 font-semibold uppercase tracking-wider block text-[10px]">
+                      Last Attempt Time
+                    </span>
+                    <span className="font-medium text-neutral-800 mt-1 block">
+                      {formatIsoTimestamp(emailInfo.lastAttemptedAt)}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-100">
+                    <span className="text-neutral-400 font-semibold uppercase tracking-wider block text-[10px]">
+                      Confirmed Delivery Time
+                    </span>
+                    <span className="font-medium text-neutral-800 mt-1 block">
+                      {formatIsoTimestamp(emailInfo.deliveredAt)}
+                    </span>
+                  </div>
+                  {emailInfo.providerMessageId && (
+                    <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-100 sm:col-span-2">
+                      <span className="text-neutral-400 font-semibold uppercase tracking-wider block text-[10px]">
+                        Provider Message ID
+                      </span>
+                      <span className="font-mono text-neutral-800 mt-1 block select-all break-all">
+                        {emailInfo.providerMessageId}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {emailInfo.lastError && (
+                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                    <span className="font-bold block mb-0.5">Last Sanitized Provider Error:</span>
+                    <span className="leading-relaxed break-words">{emailInfo.lastError}</span>
+                  </div>
+                )}
+
+                {retryResult && (
+                  <div
+                    className={`p-3 rounded-lg text-xs font-semibold border ${
+                      retryResult.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    {retryResult.message}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={handleManualEmailRetry}
+                    disabled={retryingEmail || emailInfo.status === 'PROCESSING'}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition-colors shadow-xs"
+                  >
+                    <i
+                      className={`fi fi-rr-refresh text-xs flex items-center justify-center shrink-0 ${
+                        retryingEmail ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {retryingEmail ? 'Retrying Email...' : 'Retry Confirmation Email'}
+                  </button>
+                </div>
+              </div>
 
             </div>
           )}

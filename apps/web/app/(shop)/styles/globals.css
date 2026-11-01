@@ -5,6 +5,7 @@
   --color-secondary: #f5f5f5; /* Very light grey for hero bg */
   --color-accent: #2d108d; /* Hover state for buttons */
   --font-roboto: "Roboto", sans-serif;
+  --z-9999: 9999;
 }
 
 :root {

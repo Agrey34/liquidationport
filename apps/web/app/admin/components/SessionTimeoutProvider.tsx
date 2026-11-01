@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { createClient } from '../../../lib/supabase/client';
+import { createAdminClient } from '../../../lib/supabase/admin-client';
 
 interface SessionTimeoutProviderProps {
   children: React.ReactNode;
@@ -25,7 +25,7 @@ export default function SessionTimeoutProvider({
   // without causing the useEffect to re-run (which would kill the interval)
   const showWarningRef = useRef(false);
 
-  const supabase = createClient();
+  const supabase = createAdminClient();
 
   const clearAllTimers = useCallback(() => {
     if (timeoutTimerRef.current) clearTimeout(timeoutTimerRef.current);
@@ -110,7 +110,7 @@ export default function SessionTimeoutProvider({
 
       {/* Premium Inactivity Warning Modal */}
       {showWarning && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-md animate-in fade-in duration-300">
+        <div className="fixed inset-0 z-9999 flex items-center justify-center p-4 bg-black/40 backdrop-blur-md animate-in fade-in duration-300">
           <div className="bg-white/80 border border-neutral-200/50 backdrop-blur-xl rounded-2xl p-6 max-w-md w-full shadow-2xl text-center flex flex-col items-center gap-4 animate-in zoom-in-95 duration-300">
             <div className="w-14 h-14 bg-amber-50 rounded-full flex items-center justify-center text-amber-500 border border-amber-100 shadow-inner">
               <i className="fi fi-rr-shield-exclamation text-3xl flex items-center justify-center shrink-0" />

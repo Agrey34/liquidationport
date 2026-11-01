@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '../../../lib/supabase/server';
+import { createBuyerServerClient } from '../../../lib/supabase/server';
+import { createAdminServerClient } from '../../../lib/supabase/admin-server';
+import { isAdminUser } from '../../../lib/auth/admin-check';
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -7,14 +9,28 @@ export async function GET(request: Request) {
   const next = searchParams.get('next');
 
   if (code) {
-    const supabase = await createClient();
+    const isAdminFlow = Boolean(next && next.startsWith('/admin'));
+    const supabase = isAdminFlow
+      ? await createAdminServerClient()
+      : await createBuyerServerClient();
+
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error && data?.user) {
       const user = data.user;
-      const role = user?.user_metadata?.role || user?.app_metadata?.role;
+      const isAdmin = isAdminUser(user);
 
-      const redirectPath = next || (role === 'admin' ? '/admin' : '/');
+      let redirectPath = '/';
+      if (next && next.startsWith('/') && !next.startsWith('//')) {
+        if (next.startsWith('/admin')) {
+          redirectPath = isAdmin ? next : '/';
+        } else {
+          redirectPath = next;
+        }
+      } else if (isAdmin) {
+        redirectPath = '/admin';
+      }
+
       const forwardedHost = request.headers.get('x-forwarded-host');
       const isLocalEnv = process.env.NODE_ENV === 'development';
 
@@ -28,6 +44,8 @@ export async function GET(request: Request) {
     }
   }
 
-  const fallback = next?.startsWith('/admin') ? '/admin-login/verify?message=Authentication failed. Please try again.' : '/login?message=Authentication failed. Please try again.';
+  const fallback = next?.startsWith('/admin')
+    ? '/admin-login/verify?message=Authentication failed. Please try again.'
+    : '/login?message=Authentication failed. Please try again.';
   return NextResponse.redirect(`${origin}${fallback}`);
 }

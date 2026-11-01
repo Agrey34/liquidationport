@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { Package, ChevronRight, Search, Truck, ArrowRight, Clock } from 'lucide-react';
+import { Package, ChevronRight, Search, Truck, ArrowRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 interface OrderItem {
@@ -37,24 +37,36 @@ export default function CustomerOrdersPage() {
   useEffect(() => {
     let isMounted = true;
 
-    async function fetchOrders() {
+    async function fetchOrders(silent = false) {
       try {
+        if (!silent) setIsLoading(true);
         const res = await apiFetch<UserOrder[]>('/orders');
         if (isMounted && res?.data) {
           setOrders(Array.isArray(res.data) ? res.data : []);
         }
       } catch (err: unknown) {
         console.error('Failed to load user orders:', err);
-        if (isMounted) setError('Unable to load orders at this moment.');
+        if (isMounted && !silent) setError('Unable to load orders at this moment.');
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && !silent) setIsLoading(false);
       }
     }
 
-    fetchOrders();
+    void fetchOrders();
+
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchOrders(true);
+      }
+    };
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, []);
 
@@ -158,6 +170,12 @@ export default function CustomerOrdersPage() {
           </select>
         </div>
       </div>
+
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-2xl text-xs font-semibold">
+          {error}
+        </div>
+      )}
 
       <div className="bg-white border border-neutral-200 rounded-3xl overflow-hidden shadow-xs">
         {isLoading ? (

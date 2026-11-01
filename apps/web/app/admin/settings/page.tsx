@@ -7,11 +7,13 @@ import { SecuritySettings } from './_components/SecuritySettings';
 import { MonitoringPanel } from './_components/MonitoringPanel';
 import { NotificationSettings } from './_components/NotificationSettings';
 import { ApiKeysPanel } from './_components/ApiKeysPanel';
+import { ShippingSettings } from './_components/ShippingSettings';
 
-type TabId = 'general' | 'payments' | 'notifications' | 'security' | 'monitoring' | 'api';
+type TabId = 'general' | 'shipping' | 'payments' | 'notifications' | 'security' | 'monitoring' | 'api';
 
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'fi fi-rr-settings-sliders' },
+  { id: 'shipping', label: 'Freight & Shipping', icon: 'fi fi-rr-truck-side' },
   { id: 'payments', label: 'Payments', icon: 'fi fi-rr-credit-card' },
   { id: 'notifications', label: 'Notifications', icon: 'fi fi-rr-bell' },
   { id: 'security', label: 'Security', icon: 'fi fi-rr-shield-check' },
@@ -58,6 +60,7 @@ export default function SettingsPage() {
         {/* Dynamic Content Area */}
         <div className="flex-1 min-w-0">
           {activeTab === 'general' && <GeneralSettings />}
+          {activeTab === 'shipping' && <ShippingSettings />}
           {activeTab === 'payments' && <PaymentSettings />}
           {activeTab === 'notifications' && <NotificationSettings />}
           {activeTab === 'security' && <SecuritySettings />}

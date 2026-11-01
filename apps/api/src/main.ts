@@ -1,4 +1,5 @@
 import * as dotenv from 'dotenv';
+// Load environment variables with override enabled
 dotenv.config({ override: true });
 
 import { NestFactory } from '@nestjs/core';
@@ -43,18 +44,18 @@ async function bootstrap() {
   const rawOrigins = [
     process.env.FRONTEND_URL,
     process.env.CORS_ORIGIN,
-    process.env.CORS_ALLOWED_ORIGINS, // Comma-separated list for multi-origin production setups
+    process.env.CORS_ALLOWED_ORIGINS,
     'http://localhost:3000',
     'http://localhost:3001',
     'http://localhost:3002',
     'http://127.0.0.1:3000',
     'http://127.0.0.1:3001',
     'http://127.0.0.1:3002',
-    // Hardcode known production Vercel URL — do NOT use a wildcard
+  
     'https://liquidationport-web-66dj-amber.vercel.app',
   ];
 
-  // Flatten and normalize configured origins (split comma-separated lists, remove trailing slashes)
+  
   const configuredOrigins = rawOrigins
     .filter(Boolean)
     .flatMap((entry) => (entry as string).split(','))
@@ -81,7 +82,22 @@ async function bootstrap() {
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-Request-ID'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'Accept',
+      'X-Request-ID',
+      'X-Idempotency-Key',
+      'Idempotency-Key',
+      'x-idempotency-key',
+      'idempotency-key',
+      'X-Chat-Session-Id',
+      'x-chat-session-id',
+      'Prefer',
+      'Range',
+      'Origin',
+    ],
   });
   // --- SECURITY: GLOBAL VALIDATION PIPE ---
   // Any DTO body validation occurs globally here based on class-validator decorators.

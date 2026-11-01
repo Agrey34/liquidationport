@@ -31,23 +31,39 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await apiFetch<DashboardData>('/admins/dashboard-stats');
       setData(res.data);
     } catch (err: unknown) {
       console.error('Failed to load dashboard data:', err);
       const msg = err instanceof Error ? err.message : 'Unable to connect to live dashboard data.';
-      setError(msg);
+      if (!silent) setError(msg);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboardData();
+    void fetchDashboardData();
+
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchDashboardData(true);
+      }
+    };
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const interval = setInterval(onFocusOrVisible, 15000);
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      clearInterval(interval);
+    };
   }, []);
 
   return (
@@ -61,7 +77,7 @@ export default function AdminDashboardPage() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={fetchDashboardData}
+            onClick={() => fetchDashboardData()}
             disabled={loading}
             className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-neutral-200 text-neutral-700 rounded-xl text-sm font-semibold hover:bg-neutral-50 active:bg-neutral-100 transition-colors shadow-sm disabled:opacity-50"
           >
@@ -79,7 +95,7 @@ export default function AdminDashboardPage() {
             <span>{error}</span>
           </div>
           <button
-            onClick={fetchDashboardData}
+            onClick={() => fetchDashboardData()}
             className="text-xs font-bold underline hover:no-underline ml-4"
           >
             Try Again

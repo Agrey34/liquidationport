@@ -40,19 +40,19 @@ export default function InternationalPhoneInput({
   error: externalError,
   className = '',
 }: InternationalPhoneInputProps) {
-  // Parse initial value if provided as an E.164 string
-  const initialParsed = useMemo(() => {
-    return parseE164ToCountryAndDigits(value);
-  }, []); // only calculate once on mount
-
   const [selectedCountry, setSelectedCountry] = useState<CountryPhoneConfig>(() => {
+    const initialParsed = parseE164ToCountryAndDigits(value);
     const found = COUNTRY_PHONE_CONFIGS.find(
       (c) => c.code === (initialParsed.countryCode || defaultCountry)
     );
     return found || DEFAULT_COUNTRY_CONFIG;
   });
 
-  const [digits, setDigits] = useState<string>(initialParsed.nationalDigits || cleanPhoneDigits(value));
+  const [digits, setDigits] = useState<string>(() => {
+    const initialParsed = parseE164ToCountryAndDigits(value);
+    return initialParsed.nationalDigits || cleanPhoneDigits(value);
+  });
+  const [prevValue, setPrevValue] = useState(value);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isTouched, setIsTouched] = useState(false);
@@ -62,8 +62,9 @@ export default function InternationalPhoneInput({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const numberInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync state if external value changes from parent (e.g. API profile load)
-  useEffect(() => {
+  // Sync state during render if external value changes from parent (e.g. API profile load)
+  if (value !== prevValue) {
+    setPrevValue(value);
     if (value) {
       const parsed = parseE164ToCountryAndDigits(value);
       if (parsed.nationalDigits !== digits) {
@@ -72,7 +73,7 @@ export default function InternationalPhoneInput({
         if (country) setSelectedCountry(country);
       }
     }
-  }, [value]);
+  }
 
   // Execute validation whenever digits or selected country changes
   const validationResult: PhoneValidationResult = useMemo(() => {
@@ -104,10 +105,11 @@ export default function InternationalPhoneInput({
   // Auto-focus search input when dropdown opens
   useEffect(() => {
     if (isDropdownOpen) {
-      setSearchQuery('');
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        setSearchQuery('');
         searchInputRef.current?.focus();
       }, 50);
+      return () => clearTimeout(timer);
     }
   }, [isDropdownOpen]);
 
