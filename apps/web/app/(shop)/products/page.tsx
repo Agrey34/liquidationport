@@ -69,6 +69,59 @@ const DEFAULT_IMAGES = [
   'https://images.unsplash.com/photo-1590845947376-2638caa89309?q=80&w=600&auto=format&fit=crop',
 ];
 
+const PAGE_LIMIT = 24;
+
+interface ProductsApiPayload {
+  data?: ApiProduct[];
+  total?: number;
+  page?: number;
+  limit?: number;
+  totalPages?: number;
+}
+
+function mapProductToPallet(p: ApiProduct, index: number): ShopPallet {
+  const numPrice = typeof p.price === 'string' ? parseFloat(p.price) : Number(p.price || 0);
+  const fallbackImg = DEFAULT_IMAGES[index % DEFAULT_IMAGES.length];
+  const imgUrl = getMediaUrl(p.media?.[0]?.url, fallbackImg);
+  const catName = p.category?.name || 'General Merchandise';
+  const retailerName = p.liquidatorName || catName;
+  const conditionLabel = formatConditionLabel(p.condition);
+
+  // DYNAMIC MSRP: Priority 1: comparePrice, Priority 2: manifest total, Priority 3: variant msrp
+  let dynamicMsrp = p.comparePrice != null ? Number(p.comparePrice) : 0;
+  if ((!dynamicMsrp || dynamicMsrp <= 0) && p.manifest && Array.isArray(p.manifest)) {
+    const manifestTotal = p.manifest.reduce(
+      (sum, item) => sum + Number(item.qty || 1) * Number(item.msrp || 0),
+      0
+    );
+    if (manifestTotal > 0) dynamicMsrp = manifestTotal;
+  }
+  if ((!dynamicMsrp || dynamicMsrp <= 0) && p.variants && Array.isArray(p.variants)) {
+    const variantTotal = p.variants.reduce(
+      (sum, v) => sum + Number(v.stock || 1) * Number(v.msrp || 0),
+      0
+    );
+    if (variantTotal > 0) dynamicMsrp = variantTotal;
+  }
+
+  return {
+    id: p.id,
+    slug: p.slug || p.id,
+    title: p.name,
+    retailer: retailerName,
+    condition: conditionLabel,
+    conditionGrade: conditionLabel,
+    lot: '1 Pallet',
+    qty: p.stock || 1,
+    msrp: dynamicMsrp > 0 ? Number(dynamicMsrp.toFixed(2)) : 0,
+    comparePrice: p.comparePrice,
+    price: numPrice,
+    originalPrice: dynamicMsrp > 0 ? Number(dynamicMsrp.toFixed(2)) : null,
+    image: imgUrl,
+    category: catName,
+  };
+}
+
 function ProductsCatalogContent() {
   const searchParams = useSearchParams();
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
@@ -77,74 +130,62 @@ function ProductsCatalogContent() {
   const [sortBy, setSortBy] = useState('newest');
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [pallets, setPallets] = useState<ShopPallet[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadProducts() {
-      try {
+  const fetchProductsPage = async (targetPage: number, append: boolean) => {
+    try {
+      if (append) {
+        setLoadingMore(true);
+      } else {
         setLoading(true);
-        setError(null);
-        const res = await apiFetch<ApiProduct[]>('/products?limit=100');
-        const rawList: ApiProduct[] = Array.isArray(res.data)
-          ? res.data
-          : (res.data && Array.isArray((res.data as unknown as { data: ApiProduct[] }).data)
-            ? (res.data as unknown as { data: ApiProduct[] }).data
-            : (Array.isArray(res) ? (res as ApiProduct[]) : []));
+      }
+      setError(null);
+      const res = await apiFetch<ApiProduct[] | ProductsApiPayload>(
+        `/products?page=${targetPage}&limit=${PAGE_LIMIT}`
+      );
+      const rawResponse = res as ProductsApiPayload;
+      const rawList: ApiProduct[] = Array.isArray(res.data)
+        ? res.data
+        : (res.data && !Array.isArray(res.data) && Array.isArray(res.data.data)
+          ? res.data.data
+          : []);
 
-        const mapped: ShopPallet[] = rawList.map((p, index) => {
-          const numPrice = typeof p.price === 'string' ? parseFloat(p.price) : Number(p.price || 0);
-          const fallbackImg = DEFAULT_IMAGES[index % DEFAULT_IMAGES.length];
-          const imgUrl = getMediaUrl(p.media?.[0]?.url, fallbackImg);
-          const catName = p.category?.name || 'General Merchandise';
-          const retailerName = p.liquidatorName || catName;
-          const conditionLabel = formatConditionLabel(p.condition);
+      const nextPage = typeof rawResponse.page === 'number' ? rawResponse.page : targetPage;
+      const nextTotalPages = typeof rawResponse.totalPages === 'number' ? rawResponse.totalPages : 1;
+      const nextTotal = typeof rawResponse.total === 'number' ? rawResponse.total : rawList.length;
 
-          // DYNAMIC MSRP: Priority 1: comparePrice, Priority 2: manifest total, Priority 3: variant msrp
-          let dynamicMsrp = p.comparePrice != null ? Number(p.comparePrice) : 0;
-          if ((!dynamicMsrp || dynamicMsrp <= 0) && p.manifest && Array.isArray(p.manifest)) {
-            const manifestTotal = p.manifest.reduce(
-              (sum, item) => sum + Number(item.qty || 1) * Number(item.msrp || 0),
-              0
-            );
-            if (manifestTotal > 0) dynamicMsrp = manifestTotal;
-          }
-          if ((!dynamicMsrp || dynamicMsrp <= 0) && p.variants && Array.isArray(p.variants)) {
-            const variantTotal = p.variants.reduce(
-              (sum, v) => sum + Number(v.stock || 1) * Number(v.msrp || 0),
-              0
-            );
-            if (variantTotal > 0) dynamicMsrp = variantTotal;
-          }
+      setPage(nextPage);
+      setTotalPages(Math.max(nextTotalPages, 1));
+      setTotalCount(nextTotal);
 
-          return {
-            id: p.id,
-            slug: p.slug || p.id,
-            title: p.name,
-            retailer: retailerName,
-            condition: conditionLabel,
-            conditionGrade: conditionLabel,
-            lot: '1 Pallet',
-            qty: p.stock || 1,
-            msrp: dynamicMsrp > 0 ? Number(dynamicMsrp.toFixed(2)) : 0,
-            comparePrice: p.comparePrice,
-            price: numPrice,
-            originalPrice: dynamicMsrp > 0 ? Number(dynamicMsrp.toFixed(2)) : null,
-            image: imgUrl,
-            category: catName,
-          };
-        });
-
-        setPallets(mapped);
-      } catch (err: unknown) {
-        console.error('Failed to load products for catalog:', err);
+      setPallets((prev) => {
+        const offset = append ? prev.length : 0;
+        const mapped = rawList.map((p, index) => mapProductToPallet(p, offset + index));
+        if (!append) return mapped;
+        const existingIds = new Set(prev.map((item) => item.id));
+        return [...prev, ...mapped.filter((item) => !existingIds.has(item.id))];
+      });
+    } catch (err: unknown) {
+      console.error('Failed to load products for catalog:', err);
+      if (!append) {
         setError(getCleanErrorMessage(err, 'Unable to load inventory at this time. Please try again shortly.'));
-      } finally {
+      }
+    } finally {
+      if (append) {
+        setLoadingMore(false);
+      } else {
         setLoading(false);
       }
     }
+  };
 
-    loadProducts();
+  useEffect(() => {
+    void fetchProductsPage(1, false);
   }, []);
 
   const categories = useMemo(() => {
@@ -305,11 +346,30 @@ function ProductsCatalogContent() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredPallets.map(pallet => (
-                  <PalletCard key={pallet.id} pallet={pallet} />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {filteredPallets.map(pallet => (
+                    <PalletCard key={pallet.id} pallet={pallet} />
+                  ))}
+                </div>
+                {page < totalPages && (
+                  <div className="mt-10 flex flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={loadingMore}
+                      onClick={() => void fetchProductsPage(page + 1, true)}
+                      className="px-8 py-3 bg-neutral-900 text-white rounded-xl text-sm font-bold hover:bg-neutral-800 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {loadingMore ? 'Loading more pallets...' : 'Load More Pallets'}
+                    </button>
+                    {totalCount !== null && (
+                      <p className="text-xs font-medium text-neutral-500">
+                        Showing {pallets.length} of {totalCount} pallets
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

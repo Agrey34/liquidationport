@@ -11,8 +11,14 @@ import * as crypto from 'crypto';
 /** Name of the HttpOnly cookie that stores the raw guest session token */
 export const GUEST_SESSION_COOKIE = 'gst';
 
+/** Non-sensitive boolean marker cookie so the frontend knows whether a guest session exists */
+export const GUEST_SESSION_HINT_COOKIE = 'gst_active';
+
 /** Guest session TTL: 30 days */
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Minimum interval before refreshing guest session expiry/lastSeenAt in PostgreSQL (24h) */
+const SESSION_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** Maximum number of items in a guest cart */
 const MAX_GUEST_CART_ITEMS = 20;
@@ -51,7 +57,7 @@ export class GuestSessionsService {
     return { raw, hash: this.hashToken(raw) };
   }
 
-  /** Set the guest session HttpOnly cookie on the response */
+  /** Set the guest session HttpOnly cookie and non-secret frontend hint cookie */
   setSessionCookie(res: Response, token: string): void {
     const isProduction = process.env.NODE_ENV === 'production';
     res.cookie(GUEST_SESSION_COOKIE, token, {
@@ -61,11 +67,19 @@ export class GuestSessionsService {
       maxAge: SESSION_TTL_MS,
       path: '/',
     });
+    res.cookie(GUEST_SESSION_HINT_COOKIE, '1', {
+      httpOnly: false,
+      secure: isProduction,
+      sameSite: 'lax',
+      maxAge: SESSION_TTL_MS,
+      path: '/',
+    });
   }
 
-  /** Clear the guest session cookie */
+  /** Clear the guest session cookie and frontend hint cookie */
   clearSessionCookie(res: Response): void {
     res.clearCookie(GUEST_SESSION_COOKIE, { path: '/' });
+    res.clearCookie(GUEST_SESSION_HINT_COOKIE, { path: '/' });
   }
 
   /** Extract the raw token from the request cookie */
@@ -102,20 +116,24 @@ export class GuestSessionsService {
       const tokenHash = this.hashToken(rawToken);
       const existing = await this.prisma.guestSession.findUnique({
         where: { tokenHash },
-        select: { id: true, expiresAt: true },
+        select: { id: true, expiresAt: true, lastSeenAt: true },
       });
 
       if (existing && existing.expiresAt > new Date()) {
-        // Refresh expiry and last-seen timestamp
-        await this.prisma.guestSession.update({
-          where: { tokenHash },
-          data: {
-            expiresAt: new Date(Date.now() + SESSION_TTL_MS),
-            lastSeenAt: new Date(),
-          },
-        });
-        // Refresh cookie TTL
-        this.setSessionCookie(res, rawToken);
+        // Refresh expiry and last-seen timestamp at most once per day to avoid write storms
+        const needsRefresh =
+          !existing.lastSeenAt ||
+          Date.now() - existing.lastSeenAt.getTime() > SESSION_REFRESH_INTERVAL_MS;
+        if (needsRefresh) {
+          await this.prisma.guestSession.update({
+            where: { tokenHash },
+            data: {
+              expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+              lastSeenAt: new Date(),
+            },
+          });
+          this.setSessionCookie(res, rawToken);
+        }
         return { sessionId: existing.id, token: rawToken, isNew: false };
       }
     }
@@ -171,40 +189,27 @@ export class GuestSessionsService {
     });
   }
 
-  /** Get the full guest cart with variant + product data */
-  async getGuestCart(sessionId: string) {
-    const cart = await this.prisma.guestCart.findUnique({
-      where: { guestSessionId: sessionId },
-      include: {
-        items: {
-          include: {
-            variant: {
-              select: {
-                id: true,
-                sku: true,
-                price: true,
-                stock: true,
-                condition: true,
-                product: {
-                  select: {
-                    id: true,
-                    name: true,
-                    slug: true,
-                    status: true,
-                    media: { take: 1, select: { url: true } },
-                  },
-                },
-              },
-            },
-          },
-          orderBy: { addedAt: 'asc' },
-        },
-      },
-    });
-
-    if (!cart) return { items: [] };
-
-    const items = cart.items
+  private formatGuestCartItems(
+    items: Array<{
+      id: string;
+      quantity: number;
+      variant: {
+        id: string;
+        sku: string;
+        price: { toString(): string } | number;
+        stock: number;
+        condition: string | null;
+        product: {
+          id: string;
+          name: string;
+          slug: string;
+          status: string | null;
+          media: Array<{ url: string }>;
+        };
+      };
+    }>,
+  ) {
+    return items
       .filter(
         (item) =>
           item.variant.product.status === 'Active' &&
@@ -223,8 +228,135 @@ export class GuestSessionsService {
         img: item.variant.product.media[0]?.url ?? '',
         condition: item.variant.condition,
       }));
+  }
 
-    return { items };
+  private refreshSessionIfStale(
+    tokenHash: string,
+    rawToken: string,
+    lastSeenAt: Date | null,
+    res: Response,
+  ): void {
+    const needsRefresh =
+      !lastSeenAt ||
+      Date.now() - lastSeenAt.getTime() > SESSION_REFRESH_INTERVAL_MS;
+    if (!needsRefresh) return;
+
+    this.setSessionCookie(res, rawToken);
+    void this.prisma.guestSession
+      .update({
+        where: { tokenHash },
+        data: {
+          expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+          lastSeenAt: new Date(),
+        },
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Failed to refresh guest session timestamp: ${message}`);
+      });
+  }
+
+  /**
+   * Read-only single-query guest cart lookup from cookie.
+   * Never creates a DB session row on GET.
+   */
+  async getGuestCartForRequest(req: Request, res: Response) {
+    const rawToken = this.extractTokenFromRequest(req);
+    if (!rawToken) return { items: [] };
+
+    const tokenHash = this.hashToken(rawToken);
+    const session = await this.prisma.guestSession.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        expiresAt: true,
+        lastSeenAt: true,
+        guestCart: {
+          select: {
+            items: {
+              select: {
+                id: true,
+                quantity: true,
+                variant: {
+                  select: {
+                    id: true,
+                    sku: true,
+                    price: true,
+                    stock: true,
+                    condition: true,
+                    product: {
+                      select: {
+                        id: true,
+                        name: true,
+                        slug: true,
+                        status: true,
+                        media: {
+                          take: 1,
+                          orderBy: { position: 'asc' },
+                          select: { url: true },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              orderBy: { addedAt: 'asc' },
+            },
+          },
+        },
+      },
+    });
+
+    if (!session || session.expiresAt <= new Date()) {
+      this.clearSessionCookie(res);
+      return { items: [] };
+    }
+
+    this.refreshSessionIfStale(tokenHash, rawToken, session.lastSeenAt, res);
+
+    if (!session.guestCart) return { items: [] };
+    return { items: this.formatGuestCartItems(session.guestCart.items) };
+  }
+
+  /** Get the full guest cart with variant + product data */
+  async getGuestCart(sessionId: string) {
+    const cart = await this.prisma.guestCart.findUnique({
+      where: { guestSessionId: sessionId },
+      select: {
+        items: {
+          select: {
+            id: true,
+            quantity: true,
+            variant: {
+              select: {
+                id: true,
+                sku: true,
+                price: true,
+                stock: true,
+                condition: true,
+                product: {
+                  select: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                    status: true,
+                    media: {
+                      take: 1,
+                      orderBy: { position: 'asc' },
+                      select: { url: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { addedAt: 'asc' },
+        },
+      },
+    });
+
+    if (!cart) return { items: [] };
+    return { items: this.formatGuestCartItems(cart.items) };
   }
 
   /** Add or increment an item in the guest cart */
@@ -362,12 +494,91 @@ export class GuestSessionsService {
     });
   }
 
+  private formatGuestWishlistItems(
+    items: Array<{
+      product: {
+        id: string;
+        name: string;
+        slug: string;
+        price: { toString(): string } | number;
+        condition: string | null;
+        status: string | null;
+        media: Array<{ url: string }>;
+      };
+    }>,
+  ) {
+    return items
+      .filter((item) => item.product.status === 'Active')
+      .map((item) => ({
+        id: item.product.id,
+        title: item.product.name,
+        slug: item.product.slug,
+        price: Number(item.product.price),
+        img: item.product.media[0]?.url ?? '',
+        condition: item.product.condition,
+      }));
+  }
+
+  /**
+   * Read-only single-query guest wishlist lookup from cookie.
+   * Never creates a DB session row on GET.
+   */
+  async getGuestWishlistForRequest(req: Request, res: Response) {
+    const rawToken = this.extractTokenFromRequest(req);
+    if (!rawToken) return { items: [] };
+
+    const tokenHash = this.hashToken(rawToken);
+    const session = await this.prisma.guestSession.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        expiresAt: true,
+        lastSeenAt: true,
+        guestWishlist: {
+          select: {
+            items: {
+              orderBy: { addedAt: 'asc' },
+              select: {
+                product: {
+                  select: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                    price: true,
+                    condition: true,
+                    status: true,
+                    media: {
+                      take: 1,
+                      orderBy: { position: 'asc' },
+                      select: { url: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!session || session.expiresAt <= new Date()) {
+      this.clearSessionCookie(res);
+      return { items: [] };
+    }
+
+    this.refreshSessionIfStale(tokenHash, rawToken, session.lastSeenAt, res);
+
+    if (!session.guestWishlist) return { items: [] };
+    return { items: this.formatGuestWishlistItems(session.guestWishlist.items) };
+  }
+
   async getGuestWishlist(sessionId: string) {
     const wishlist = await this.prisma.guestWishlist.findUnique({
       where: { guestSessionId: sessionId },
-      include: {
+      select: {
         items: {
-          include: {
+          orderBy: { addedAt: 'asc' },
+          select: {
             product: {
               select: {
                 id: true,
@@ -376,7 +587,11 @@ export class GuestSessionsService {
                 price: true,
                 condition: true,
                 status: true,
-                media: { take: 1, select: { url: true } },
+                media: {
+                  take: 1,
+                  orderBy: { position: 'asc' },
+                  select: { url: true },
+                },
               },
             },
           },
@@ -385,19 +600,7 @@ export class GuestSessionsService {
     });
 
     if (!wishlist) return { items: [] };
-
-    return {
-      items: wishlist.items
-        .filter((item) => item.product.status === 'Active')
-        .map((item) => ({
-          id: item.product.id,
-          title: item.product.name,
-          slug: item.product.slug,
-          price: Number(item.product.price),
-          img: item.product.media[0]?.url ?? '',
-          condition: item.product.condition,
-        })),
-    };
+    return { items: this.formatGuestWishlistItems(wishlist.items) };
   }
 
   async addGuestWishlistItem(sessionId: string, productId: string) {

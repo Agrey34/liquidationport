@@ -67,6 +67,7 @@ export class AdminsService {
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
+          orderNumber: true,
           total: true,
           status: true,
           createdAt: true,
@@ -105,9 +106,13 @@ export class AdminsService {
 
       return {
         id: order.id,
+        orderNumber: order.orderNumber,
         customer,
         date: dateStr,
-        amount: `$${Number(order.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        createdAt: order.createdAt.toISOString(),
+        amount: `${Number(order.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        total: Number(order.total),
+        currency: 'USD',
         status: statusCap === 'Paid' ? 'Completed' : statusCap,
       };
     });

@@ -29,6 +29,9 @@ interface OrderCreatedPayload {
   shippingCost?: number;
   subtotal?: number;
   discount?: number;
+  tax?: number;
+  taxName?: string;
+  currency?: string;
   deliveryNotes?: string;
   paymentMethod?: string;
   total?: number;
@@ -547,6 +550,8 @@ export class OutboxProcessorTask {
     const subtotal =
       payload.subtotal ?? (calculatedSubtotal > 0 ? calculatedSubtotal : Number(order.total));
     const shippingCost = payload.shippingCost ?? Number(order.shippingCost ?? 0);
+    const tax = typeof payload.tax === 'number' ? payload.tax : (order.tax ? Number(order.tax) : 0);
+    const taxName = payload.taxName || order.taxName || 'Commercial Sales Tax';
     const total = Number(order.total);
 
     // 7. Calculate or retrieve discount with precise decimals
@@ -568,7 +573,7 @@ export class OutboxProcessorTask {
     // 10. Dispatch Order Confirmation Email
     const emailResult = await this.emailService.sendOrderConfirmationEmail({
       orderId: order.id,
-      orderNumber: order.id,
+      orderNumber: order.orderNumber,
       customerEmail: recipientEmail,
       customerName: recipientName,
       customerPhone,
@@ -577,6 +582,9 @@ export class OutboxProcessorTask {
       shippingCost,
       subtotal,
       discount,
+      tax,
+      taxName,
+      currency: 'USD',
       total,
       paymentMethod,
       orderDate: order.createdAt.toUTCString(),

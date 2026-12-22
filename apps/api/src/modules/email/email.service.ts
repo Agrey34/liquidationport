@@ -33,6 +33,9 @@ export interface SendOrderConfirmationEmailDto {
   shippingCost?: number;
   subtotal?: number;
   discount?: number;
+  tax?: number;
+  taxName?: string;
+  currency?: string;
   total: number;
   paymentMethod: string;
   orderDate?: string;
@@ -630,6 +633,8 @@ export class EmailService {
     const subtotal = data.subtotal ?? (data.total - (data.shippingCost || 0) + (data.discount || 0));
     const shipping = data.shippingCost || 0;
     const discount = data.discount || 0;
+    const tax = data.tax || 0;
+    const taxName = data.taxName || 'Commercial Sales Tax';
     const total = data.total;
 
     const itemsRows = data.items
@@ -752,8 +757,13 @@ export class EmailService {
           </tr>` : ''}
           <tr>
             <td style="padding: 4px 0; color: #64748b;">Freight / Shipping:</td>
-            <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #1e293b;">$${shipping.toFixed(2)}</td>
+            <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #1e293b;">${shipping.toFixed(2)}</td>
           </tr>
+          ${tax > 0 ? `
+          <tr>
+            <td style="padding: 4px 0; color: #64748b;">${this.escapeHtml(taxName)}:</td>
+            <td style="padding: 4px 0; text-align: right; font-weight: 600; color: #1e293b;">${tax.toFixed(2)}</td>
+          </tr>` : ''}
           <tr style="border-top: 1px solid #cbd5e1;">
             <td style="padding: 10px 0 4px; font-size: 16px; font-weight: 800; color: #0f172a;">Final Total:</td>
             <td style="padding: 10px 0 4px; text-align: right; font-size: 18px; font-weight: 800; color: #0f172a;">$${total.toFixed(2)} USD</td>
@@ -816,10 +826,10 @@ ITEMS ORDERED:
 ${itemsText}
 
 TOTALS:
-Subtotal: $${(data.subtotal || data.total).toFixed(2)}
-Freight Shipping: $${(data.shippingCost || 0).toFixed(2)}
-Discount: $${(data.discount || 0).toFixed(2)}
-TOTAL: $${data.total.toFixed(2)} USD
+Subtotal: ${(data.subtotal || data.total).toFixed(2)}
+Freight Shipping: ${(data.shippingCost || 0).toFixed(2)}
+Discount: ${(data.discount || 0).toFixed(2)}
+${data.tax && data.tax > 0 ? `${data.taxName || 'Tax'}: ${data.tax.toFixed(2)}\n` : ''}TOTAL: ${data.total.toFixed(2)} USD
 
 MANUAL PAYMENT INSTRUCTIONS:
 ${paymentInstructions}

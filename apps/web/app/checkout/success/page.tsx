@@ -14,6 +14,8 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
+import { formatDateTime } from '../../../lib/utils/timezone';
+import { formatUSD } from '../../../lib/utils/currency';
 
 type EmailDeliveryStatus =
   | 'PENDING'
@@ -53,6 +55,10 @@ interface PublicOrderDetails {
   shippingCost?: number;
   subtotal?: number;
   discount?: number;
+  tax?: number;
+  taxName?: string;
+  taxRate?: number;
+  currency?: string;
   total: number;
   status: string;
   paymentMethod: string;
@@ -82,6 +88,7 @@ interface SessionStoredOrderItem {
 interface SessionStoredOrder {
   rawOrderId?: string;
   orderId?: string;
+  orderNumber?: string;
   email?: string;
   recipientName?: string;
   shippingAddress?: string;
@@ -89,6 +96,9 @@ interface SessionStoredOrder {
   shippingCost?: number;
   subtotal?: number;
   discount?: number;
+  tax?: number;
+  taxName?: string;
+  currency?: string;
   total?: number;
   paymentMethod?: string;
   orderDate?: string;
@@ -148,6 +158,9 @@ function getEmailStatusBannerConfig(status: EmailDeliveryStatus): {
 export default function CheckoutSuccessPage() {
   const [order, setOrder] = useState<PublicOrderDetails | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  // Internal UUID used for API calls; never shown to the customer
+  const [orderId, setOrderId] = useState<string>('');
+  // Customer-facing short reference (LP-XXXXXXXX)
   const [orderNumber, setOrderNumber] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
   const [emailStatus, setEmailStatus] = useState<EmailDeliveryStatus>('PENDING');
@@ -191,7 +204,7 @@ export default function CheckoutSuccessPage() {
       const paramOrderId = params.get('orderId');
       const paramEmail = params.get('email');
 
-      if (paramOrderId) setOrderNumber(paramOrderId);
+      if (paramOrderId) setOrderId(paramOrderId);
       if (paramEmail) setCustomerEmail(decodeURIComponent(paramEmail));
 
       let resolvedEmail = paramEmail ? decodeURIComponent(paramEmail) : '';
@@ -209,7 +222,7 @@ export default function CheckoutSuccessPage() {
           ) {
             setOrder({
               id: parsed.rawOrderId || parsed.orderId || 'N/A',
-              orderNumber: parsed.orderId || 'N/A',
+              orderNumber: parsed.orderNumber || '',
               customerEmail: parsed.email || 'Customer',
               customerName: parsed.recipientName,
               shippingAddress: parsed.shippingAddress,
@@ -217,6 +230,9 @@ export default function CheckoutSuccessPage() {
               shippingCost: parsed.shippingCost,
               subtotal: parsed.subtotal,
               discount: parsed.discount,
+              tax: parsed.tax,
+              taxName: parsed.taxName,
+              currency: parsed.currency || 'USD',
               total: parsed.total ?? 0,
               status: 'pending',
               paymentMethod: formatPaymentMethodLabel(parsed.paymentMethod),
@@ -235,7 +251,10 @@ export default function CheckoutSuccessPage() {
               setCustomerEmail(parsed.email);
               if (!resolvedEmail) resolvedEmail = parsed.email;
             }
-            if (parsed.orderId) setOrderNumber(parsed.orderId);
+            if (parsed.rawOrderId || parsed.orderId) {
+              setOrderId(parsed.rawOrderId || parsed.orderId || '');
+            }
+            if (parsed.orderNumber) setOrderNumber(parsed.orderNumber);
           }
         }
       } catch (storageErr: unknown) {
@@ -257,7 +276,8 @@ export default function CheckoutSuccessPage() {
 
           if (isMounted && data && data.id) {
             setOrder(data);
-            setOrderNumber(data.orderNumber || data.id);
+            setOrderId(data.id);
+            if (data.orderNumber) setOrderNumber(data.orderNumber);
             if (data.customerEmail) setCustomerEmail(data.customerEmail);
             if (data.emailDelivery?.status) {
               setEmailStatus(data.emailDelivery.status);
@@ -280,7 +300,7 @@ export default function CheckoutSuccessPage() {
 
   // Poll email delivery status briefly while PENDING or PROCESSING
   useEffect(() => {
-    const targetOrderId = order?.id || orderNumber;
+    const targetOrderId = order?.id || orderId;
     if (!targetOrderId || targetOrderId === 'N/A') return;
     if (emailStatus !== 'PENDING' && emailStatus !== 'PROCESSING') return;
 
@@ -295,10 +315,10 @@ export default function CheckoutSuccessPage() {
     }, 4000);
 
     return () => clearInterval(interval);
-  }, [order?.id, orderNumber, customerEmail, emailStatus, refreshEmailStatus]);
+  }, [order?.id, orderId, customerEmail, emailStatus, refreshEmailStatus]);
 
   const handleResendConfirmationEmail = async () => {
-    const targetOrderId = order?.id || orderNumber;
+    const targetOrderId = order?.id || orderId;
     if (!targetOrderId || targetOrderId === 'N/A' || isResending) return;
 
     setIsResending(true);
@@ -361,25 +381,9 @@ export default function CheckoutSuccessPage() {
   const canShowResendButton =
     bannerConfig.showResend &&
     emailStatus !== 'PROCESSING' &&
-    Boolean(order?.id || orderNumber);
+    Boolean(order?.id || orderId);
 
-  const orderDateDisplay = order?.orderDate
-    ? new Date(order.orderDate).toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      })
-    : new Date().toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      });
+  const orderDateDisplay = formatDateTime(order?.orderDate, { context: 'customer', showTimezone: true });
 
   if (loading && !order) {
     return (
@@ -423,10 +427,34 @@ export default function CheckoutSuccessPage() {
             <span className="text-neutral-500 font-medium">Payment Method</span>
             <span className="font-bold text-neutral-900">{paymentMethod}</span>
           </div>
-          <div className="flex justify-between items-center text-sm">
-            <span className="text-neutral-500 font-medium">Order Total</span>
-            <span className="font-black text-neutral-900">
-              ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+          {order?.subtotal !== undefined && (
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-neutral-500 font-medium">Lots Subtotal</span>
+              <span className="font-semibold text-neutral-900">
+                {formatUSD(order.subtotal)}
+              </span>
+            </div>
+          )}
+          {order?.shippingCost !== undefined && (
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-neutral-500 font-medium">Freight Shipping</span>
+              <span className="font-semibold text-neutral-900">
+                {formatUSD(order.shippingCost)}
+              </span>
+            </div>
+          )}
+          {order?.tax !== undefined && (
+            <div className="flex justify-between items-center text-sm">
+              <span className="text-neutral-500 font-medium">{order.taxName || 'Commercial Sales Tax'}</span>
+              <span className="font-semibold text-neutral-900">
+                {formatUSD(order.tax)}
+              </span>
+            </div>
+          )}
+          <div className="flex justify-between items-center text-sm pt-2 border-t border-neutral-200/80">
+            <span className="text-neutral-900 font-bold">Grand Total</span>
+            <span className="font-black text-neutral-900 text-base">
+              {formatUSD(total)}
             </span>
           </div>
           <div className="flex justify-between items-center text-sm">

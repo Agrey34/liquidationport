@@ -18,6 +18,9 @@ import * as crypto from 'crypto';
 import { AuthenticatedUser } from '../../types/authenticated-request.interface';
 import { assertValidOrderTransition } from './order-state-machine';
 import { computeShippingCost } from '../shipping-methods/shipping-pricing.util';
+import { roundMoney, PLATFORM_CURRENCY } from '../../common/utils/money.util';
+import { computeOrderFinancials } from './order-financial.util';
+import { extractAddressInfo } from './tax.util';
 import {
   CustomerEmailDeliveryInfo,
   EmailDeliveryInfo,
@@ -27,6 +30,10 @@ import {
   mapOutboxEventToEmailDeliveryInfo,
   toCustomerEmailDeliveryInfo,
 } from '../email/email.service';
+import {
+  generateUniqueOrderNumber,
+  normalizeOrderNumberQuery,
+} from './order-number.util';
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
@@ -334,8 +341,23 @@ export class OrdersService {
         }
       }
 
-      const orderSubtotal = orderTotal;
-      const orderFinalTotal = Math.max(0, orderSubtotal - discountAmount) + calculatedShippingCost;
+      const addressInfo = extractAddressInfo(createOrderDto.shippingAddress);
+      const destinationCountry = createOrderDto.country || addressInfo.country;
+      const destinationState = createOrderDto.state || addressInfo.state;
+
+      const financials = computeOrderFinancials({
+        items: resolvedItems.map(({ item, variant }) => ({
+          unitPrice: Number(variant.price),
+          quantity: item.quantity,
+        })),
+        shippingCost: calculatedShippingCost,
+        discount: discountAmount,
+        destinationCountry,
+        destinationState,
+      });
+
+      const orderSubtotal = financials.subtotal;
+      const orderFinalTotal = financials.total;
 
       // 3.8 Resolve customer identity and delivery information
       let customerEmail = createOrderDto.customerEmail?.trim() || null;
@@ -358,10 +380,21 @@ export class OrdersService {
         }
       }
 
-      // 4. Create the Order with authoritative prices and customer snapshot
+      // 4. Create the Order with authoritative prices and customer snapshot.
+      //    A short customer-facing order number (LP-XXXXXXXX) is generated server-side;
+      //    the UUID primary key remains the internal identifier for all relations.
       const chosenPaymentMethod = createOrderDto.paymentMethod || 'wire_bank_transfer';
+      const orderNumber = await generateUniqueOrderNumber(async (candidate) => {
+        if (!tx.order?.findUnique) return false;
+        const existing = await tx.order.findUnique({
+          where: { orderNumber: candidate },
+          select: { id: true },
+        });
+        return existing !== null;
+      });
       const order = await tx.order.create({
         data: {
+          orderNumber,
           userId: userId || null,
           customerEmail,
           customerName,
@@ -373,10 +406,14 @@ export class OrdersService {
           discount: discountAmount,
           couponCode: appliedCouponCode,
           couponId: appliedCouponId,
-          total: orderFinalTotal,
           shippingCost: calculatedShippingCost,
           shippingMethodId: resolvedShippingMethodId,
           shippingMethodName: resolvedShippingMethodName,
+          tax: financials.tax,
+          taxRate: financials.taxRate,
+          taxName: financials.taxName,
+          total: orderFinalTotal,
+          currency: PLATFORM_CURRENCY,
           status: OrderStatus.pending,
           items: {
             create: orderItemsData,
@@ -413,7 +450,7 @@ export class OrdersService {
               type: 'RESERVATION',
               referenceType: 'order',
               referenceId: order.id,
-              note: `Inventory reserved for order #${order.id}`,
+              note: `Inventory reserved for order ${order.orderNumber} (${order.id})`,
               actorId: userId || null,
             },
           });
@@ -427,6 +464,7 @@ export class OrdersService {
             eventType: 'ORDER_CREATED',
             payload: {
               orderId: order.id,
+              orderNumber: order.orderNumber,
               userId: userId || null,
               customerEmail,
               customerName,
@@ -436,6 +474,10 @@ export class OrdersService {
               shippingCost: calculatedShippingCost,
               subtotal: orderSubtotal,
               discount: discountAmount,
+              tax: financials.tax,
+              taxName: financials.taxName,
+              currency: PLATFORM_CURRENCY,
+              currencyCode: PLATFORM_CURRENCY,
               deliveryNotes: createOrderDto.deliveryNotes || null,
               paymentMethod: chosenPaymentMethod,
               total: Number(orderFinalTotal),
@@ -468,7 +510,7 @@ export class OrdersService {
         });
       }
 
-      this.logger.log(`Order ${order.id} created successfully for user ${userId}`);
+      this.logger.log(`Order ${order.orderNumber} (${order.id}) created successfully for user ${userId}`);
 
       if (this.cacheService) {
         try {
@@ -598,7 +640,7 @@ export class OrdersService {
 
     return {
       id: order.id,
-      orderNumber: order.id,
+      orderNumber: order.orderNumber,
       customerEmail: resolvedRecipientEmail,
       customerName:
         order.customerName ||
@@ -607,10 +649,15 @@ export class OrdersService {
       company: order.company || null,
       shippingAddress: order.shippingAddress || null,
       shippingMethodName: order.shippingMethodName || null,
-      shippingCost: Number(order.shippingCost),
+      shippingCost: Number(order.shippingCost || 0),
       subtotal: order.subtotal ? Number(order.subtotal) : Number(order.total),
       discount: order.discount ? Number(order.discount) : 0,
+      tax: order.tax !== null && order.tax !== undefined ? Number(order.tax) : 0,
+      taxRate: order.taxRate !== null && order.taxRate !== undefined ? Number(order.taxRate) : 0,
+      taxName: order.taxName || 'Commercial Sales Tax',
       total: Number(order.total),
+      currency: order.currency || PLATFORM_CURRENCY,
+      currencyCode: PLATFORM_CURRENCY,
       status: order.status,
       paymentMethod: order.payment?.provider || 'Wire Bank transfer',
       paymentStatus: order.payment?.status || 'pending',
@@ -669,11 +716,16 @@ export class OrdersService {
     if (search && search.trim()) {
       const q = search.trim();
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(q);
+      const exactOrderNumber = normalizeOrderNumberQuery(q);
       
       if (isUuid) {
         where.id = q;
+      } else if (exactOrderNumber) {
+        // Exact short reference match (LP-7K4M9Q2D, lp-7k4m9q2d, #LP-..., or bare 7K4M9Q2D)
+        where.orderNumber = exactOrderNumber;
       } else {
         where.OR = [
+          { orderNumber: { contains: q, mode: 'insensitive' } },
           { customerEmail: { contains: q, mode: 'insensitive' } },
           { customerName: { contains: q, mode: 'insensitive' } },
           { user: { email: { contains: q, mode: 'insensitive' } } },
@@ -720,7 +772,14 @@ export class OrdersService {
       take: safeLimit,
       select: {
         id: true,
+        orderNumber: true,
+        subtotal: true,
+        discount: true,
+        tax: true,
+        taxRate: true,
+        taxName: true,
         total: true,
+        currency: true,
         shippingCost: true,
         shippingMethodId: true,
         shippingMethodName: true,
@@ -857,23 +916,21 @@ export class OrdersService {
         };
       });
 
-      const subtotal = items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0);
-      const total = Number(order.total);
-      const recordedShipping = order.shippingCost !== null && order.shippingCost !== undefined ? Number(order.shippingCost) : 0;
-      const estimatedShipping = recordedShipping > 0 ? recordedShipping : Math.max(Math.round((total - subtotal) * 0.6), 0);
-      const estimatedTax = Math.max(Number((total - subtotal - estimatedShipping).toFixed(2)), 0);
+      const subtotal = order.subtotal !== null && order.subtotal !== undefined
+        ? roundMoney(Number(order.subtotal))
+        : roundMoney(items.reduce((acc, it) => acc + it.unitPrice * it.quantity, 0));
+      const total = roundMoney(Number(order.total));
+      const shipping = order.shippingCost !== null && order.shippingCost !== undefined
+        ? roundMoney(Number(order.shippingCost))
+        : 0;
+      const tax = order.tax !== null && order.tax !== undefined
+        ? roundMoney(Number(order.tax))
+        : roundMoney(Math.max(0, total - subtotal - shipping));
 
       const activity = (order.statusHistory || []).map((sh) => ({
         action: `Status: ${sh.status}`,
         status: sh.status,
-        timestamp: new Date(sh.createdAt).toLocaleString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true,
-        }),
+        timestamp: sh.createdAt instanceof Date ? sh.createdAt.toISOString() : new Date(sh.createdAt).toISOString(),
         actor: 'Admin / System',
         note: sh.note || undefined,
       }));
@@ -883,14 +940,7 @@ export class OrdersService {
         activity.push({
           action: 'Order Placed',
           status: order.status,
-          timestamp: new Date(order.createdAt).toLocaleString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true,
-          }),
+          timestamp: order.createdAt instanceof Date ? order.createdAt.toISOString() : new Date(order.createdAt).toISOString(),
           actor: 'Customer',
           note: 'Created via platform checkout',
         });
@@ -908,6 +958,7 @@ export class OrdersService {
 
       return {
         id: order.id,
+        orderNumber: order.orderNumber,
         customerName,
         customerEmail: email,
         customerPhone: order.customerPhone || order.user?.phone || null,
@@ -915,28 +966,18 @@ export class OrdersService {
         status: order.status,
         paymentStatus: (order.payment?.status || (order.status === 'paid' ? 'paid' : 'pending')) as string,
         paymentMethod: cleanPaymentMethod,
-        createdAt: new Date(order.createdAt).toLocaleString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true,
-        }),
-        updatedAt: new Date(order.updatedAt).toLocaleString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true,
-        }),
+        createdAt: order.createdAt instanceof Date ? order.createdAt.toISOString() : new Date(order.createdAt).toISOString(),
+        updatedAt: order.updatedAt instanceof Date ? order.updatedAt.toISOString() : new Date(order.updatedAt).toISOString(),
         items,
-        subtotal: subtotal || total,
-        shipping: estimatedShipping,
+        subtotal,
+        shipping,
         shippingMethod: order.shippingMethodName || undefined,
-        tax: estimatedTax,
+        tax,
+        taxRate: order.taxRate !== null && order.taxRate !== undefined ? Number(order.taxRate) : 0,
+        taxName: order.taxName || 'Commercial Sales Tax',
         total,
+        currency: order.currency || PLATFORM_CURRENCY,
+        currencyCode: PLATFORM_CURRENCY,
         trackingNumber: order.shipment?.tracking || undefined,
         activity,
         emailDelivery,
@@ -1882,12 +1923,13 @@ export class OrdersService {
     const subtotal = order.subtotal ? Number(order.subtotal) : Number(order.total);
     const shippingCost = Number(order.shippingCost ?? 0);
     const discount = order.discount ? Number(order.discount) : undefined;
+    const tax = order.tax !== null && order.tax !== undefined ? Number(order.tax) : 0;
     const total = Number(order.total);
     const paymentMethod = order.payment?.provider || 'Wire Bank transfer';
 
     const emailResult = await this.emailService.sendOrderConfirmationEmail({
       orderId: order.id,
-      orderNumber: order.id,
+      orderNumber: order.orderNumber,
       customerEmail: recipientEmail,
       customerName: recipientName,
       customerPhone,
@@ -1896,6 +1938,9 @@ export class OrdersService {
       shippingCost,
       subtotal,
       discount,
+      tax,
+      taxName: order.taxName || 'Commercial Sales Tax',
+      currency: PLATFORM_CURRENCY,
       total,
       paymentMethod,
       orderDate: order.createdAt.toUTCString(),

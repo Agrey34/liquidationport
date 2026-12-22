@@ -10,6 +10,7 @@ import {
 import { OrderBadge, PaymentBadge } from './OrderBadges';
 import { apiFetch } from '../../../../lib/api';
 import { getCleanErrorMessage } from '../../../../lib/error-utils';
+import { formatDateTime } from '../../../../lib/utils/timezone';
 
 interface AdminRetryEmailResponse {
   success: boolean;
@@ -47,17 +48,7 @@ function EmailDeliveryStatusBadge({ status }: { status: EmailDeliveryStatus }) {
 
 function formatIsoTimestamp(iso: string | null | undefined): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
+  return formatDateTime(iso, { context: 'admin', includeSeconds: true, showTimezone: true });
 }
 
 export function OrderDrawer({
@@ -175,11 +166,12 @@ export function OrderDrawer({
         <div className="flex items-center justify-between px-6 py-5 border-b border-neutral-200 shrink-0 bg-neutral-50/50">
           <div className="flex flex-col gap-1">
              <div className="flex items-center gap-3">
-               <h2 className="text-xl font-bold text-neutral-900">{order.id}</h2>
+               <h2 className="text-xl font-bold text-neutral-900 font-mono">{order.orderNumber}</h2>
                <OrderBadge status={order.status} />
                <PaymentBadge status={order.paymentStatus} />
              </div>
              <p className="text-sm text-neutral-500 font-medium">Placed on {order.createdAt}</p>
+             <p className="text-xs text-neutral-400 font-mono select-all" title="Internal order ID">ID: {order.id}</p>
           </div>
           <button
             onClick={onClose}
@@ -288,19 +280,19 @@ export function OrderDrawer({
                 <div className="bg-neutral-900 text-white rounded-xl p-5 shadow-sm space-y-3">
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-neutral-400">Subtotal</span>
-                    <span className="font-medium">${order.subtotal.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                    <span className="font-medium">${order.subtotal.toLocaleString('en-US', {minimumFractionDigits: 2})} USD</span>
                   </div>
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-neutral-400">Shipping</span>
-                    <span className="font-medium">${order.shipping.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                    <span className="font-medium">${order.shipping.toLocaleString('en-US', {minimumFractionDigits: 2})} USD</span>
                   </div>
                   <div className="flex justify-between items-center text-sm">
-                    <span className="text-neutral-400">Tax Estimation</span>
-                    <span className="font-medium">${order.tax.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                    <span className="text-neutral-400">Tax</span>
+                    <span className="font-medium">${order.tax.toLocaleString('en-US', {minimumFractionDigits: 2})} USD</span>
                   </div>
                   <div className="pt-3 border-t border-white/20 flex justify-between items-center">
                     <span className="font-bold">Total</span>
-                    <span className="text-xl font-black">${order.total.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+                    <span className="text-xl font-black">${order.total.toLocaleString('en-US', {minimumFractionDigits: 2})} USD</span>
                   </div>
                 </div>
                 

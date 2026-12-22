@@ -62,6 +62,8 @@ apps/api/scratch-*.ts
 apps/api/enable_rls.sql
 apps/api/*.sql
 *.sql
+!apps/api/prisma/migrations/**/migration.sql
+!supabase/migrations/*.sql
 *.ps1
 test-*.js
 test-*.ts
@@ -121,12 +123,14 @@ htmlcov/
 test-results/
 playwright-report/
 blob-report/
-apps/api/test/
 apps/web/app/test-api/
 *.spec.ts
 *.test.ts
 *.spec.js
 *.test.js
+# The API test suite is executed by CI (`npm run test`) and must be committed.
+# It is excluded from the production build by apps/api/tsconfig.build.json.
+!apps/api/test/**/*.spec.ts
 
 # ================================
 # Logs & Debugging

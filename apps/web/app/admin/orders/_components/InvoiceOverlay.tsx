@@ -1,6 +1,8 @@
 import React from 'react';
 
 import { AppOrder } from '../types';
+import { formatDateTime } from '../../../../lib/utils/timezone';
+import { formatUSD } from '../../../../lib/utils/currency';
 
 export function InvoiceOverlay({ order, onClose }: { order: AppOrder; onClose: () => void }) {
   if (!order) return null;
@@ -39,8 +41,8 @@ export function InvoiceOverlay({ order, onClose }: { order: AppOrder; onClose: (
           </div>
           <div className="text-right">
             <h1 className="text-3xl font-black text-neutral-200 uppercase tracking-widest mb-2">Invoice</h1>
-            <p className="text-sm font-bold">Invoice #: {order.id}</p>
-            <p className="text-sm text-neutral-500 mt-1">Date: {order.createdAt}</p>
+            <p className="text-sm font-bold">Invoice #: {order.orderNumber}</p>
+            <p className="text-sm text-neutral-500 mt-1">Date: {formatDateTime(order.createdAt, { context: 'admin', showTimezone: true })}</p>
             <p className="text-sm text-neutral-500">Status: <span className="uppercase text-xs font-bold text-neutral-900 ml-1">{order.paymentStatus}</span></p>
           </div>
         </div>
@@ -84,22 +86,22 @@ export function InvoiceOverlay({ order, onClose }: { order: AppOrder; onClose: (
         </table>
 
         <div className="flex justify-end mb-16">
-          <div className="w-72 space-y-3">
+          <div className="w-80 space-y-3">
              <div className="flex justify-between text-sm text-neutral-600">
                <span>Subtotal</span>
-               <span>${order.subtotal.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+               <span>{formatUSD(order.subtotal)}</span>
              </div>
              <div className="flex justify-between text-sm text-neutral-600">
                <span>Shipping</span>
-               <span>${order.shipping.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+               <span>{formatUSD(order.shipping)}</span>
              </div>
              <div className="flex justify-between text-sm text-neutral-600">
                <span>Tax</span>
-               <span>${order.tax.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+               <span>{formatUSD(order.tax)}</span>
              </div>
              <div className="flex justify-between items-center border-t-2 border-neutral-900 pt-3 mt-3">
                <span className="font-bold uppercase tracking-wider">Total</span>
-               <span className="text-xl font-black">${order.total.toLocaleString('en-US', {minimumFractionDigits: 2})}</span>
+               <span className="text-xl font-black">{formatUSD(order.total)}</span>
              </div>
           </div>
         </div>

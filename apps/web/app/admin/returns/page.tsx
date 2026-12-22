@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../../../lib/api';
 import { getCleanErrorMessage } from '../../../lib/error-utils';
+import { formatDateTime } from '../../../lib/utils/timezone';
+import { formatUSD } from '../../../lib/utils/currency';
 import Link from 'next/link';
 
 interface OrderItem {
@@ -15,6 +17,7 @@ interface OrderItem {
 
 interface AppOrder {
   id: string;
+  orderNumber: string;
   customerName: string;
   customerEmail: string;
   status: string;
@@ -240,8 +243,8 @@ export default function ReturnsPage() {
                 orders.map((order) => (
                   <tr key={order.id} className="hover:bg-neutral-50/50 transition-colors group">
                     <td className="px-6 py-4 font-bold text-neutral-900 font-mono text-xs">
-                      <Link href="/admin/orders" className="hover:underline text-indigo-600">
-                        {order.id.slice(0, 8)}...
+                      <Link href={`/admin/orders?search=${encodeURIComponent(order.orderNumber)}`} className="hover:underline text-indigo-600" title={order.id}>
+                        {order.orderNumber}
                       </Link>
                     </td>
                     <td className="px-6 py-4">
@@ -251,7 +254,7 @@ export default function ReturnsPage() {
                     <td className="px-6 py-4 text-neutral-700">
                       {order.items?.length ?? 0} item{(order.items?.length ?? 0) === 1 ? '' : 's'}
                     </td>
-                    <td className="px-6 py-4 font-bold text-neutral-900">${Number(order.total || 0).toFixed(2)}</td>
+                    <td className="px-6 py-4 font-bold text-neutral-900">{formatUSD(order.total || 0)}</td>
                     <td className="px-6 py-4">
                       {order.status === 'cancelled' ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200">
@@ -274,7 +277,9 @@ export default function ReturnsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-neutral-500 text-xs">{order.createdAt}</td>
+                    <td className="px-6 py-4 text-neutral-500 text-xs">
+                      {formatDateTime(order.createdAt, { context: 'admin' })}
+                    </td>
                     <td className="px-6 py-4 text-right">
                       <Link
                         href="/admin/orders"

@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Package, ChevronRight, Search, Truck, ArrowRight } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { formatDate } from '@/lib/utils/timezone';
+import { formatUSD } from '@/lib/utils/currency';
 
 interface OrderItem {
   id: string;
@@ -14,6 +16,7 @@ interface OrderItem {
 
 interface UserOrder {
   id: string;
+  orderNumber: string;
   total: number;
   status: string;
   currency: string;
@@ -71,14 +74,14 @@ export default function CustomerOrdersPage() {
   }, []);
 
   const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
     return orders.filter((order) => {
-      const shortId = `#LP-${order.id.slice(0, 5).toUpperCase()}`;
       const matchesSearch =
-        !searchQuery.trim() ||
-        order.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        shortId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        order.status.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        order.items?.some((i) => i.productName.toLowerCase().includes(searchQuery.toLowerCase()));
+        !q ||
+        order.id.toLowerCase().includes(q) ||
+        order.orderNumber.toLowerCase().includes(q) ||
+        order.status.toLowerCase().includes(q) ||
+        order.items?.some((i) => i.productName.toLowerCase().includes(q));
 
       const matchesStatus =
         statusFilter === 'ALL' || order.status.toLowerCase() === statusFilter.toLowerCase();
@@ -207,12 +210,8 @@ export default function CustomerOrdersPage() {
               </thead>
               <tbody className="divide-y divide-neutral-100">
                 {filteredOrders.map((order) => {
-                  const displayId = `#LP-${order.id.slice(0, 5).toUpperCase()}`;
-                  const orderDate = new Date(order.createdAt).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  });
+                  const displayId = order.orderNumber;
+                  const orderDate = formatDate(order.createdAt, { context: 'customer' });
                   const itemCount = order.items?.length || 1;
 
                   return (
@@ -232,7 +231,7 @@ export default function CustomerOrdersPage() {
                         {itemCount} {itemCount === 1 ? 'pallet' : 'pallets'}
                       </td>
                       <td className="px-6 py-4 font-bold text-neutral-900 text-right">
-                        ${Number(order.total).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        {formatUSD(order.total)}
                       </td>
                       <td className="px-6 py-4 text-center">
                         <Link

@@ -8,6 +8,8 @@ import { OrderDrawer } from './_components/OrderDrawer';
 import { InvoiceOverlay } from './_components/InvoiceOverlay';
 import { apiFetch } from '../../../lib/api';
 import { getCleanErrorMessage } from '../../../lib/error-utils';
+import { formatDateTime } from '../../../lib/utils/timezone';
+import { formatUSD } from '../../../lib/utils/currency';
 
 const PAGE_SIZE = 10;
 
@@ -48,6 +50,14 @@ export default function OrdersPage() {
   const [drawerOrder, setDrawerOrder] = useState<AppOrder | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<AppOrder | null>(null);
   const [showFilters, setShowFilters] = useState(false);
+
+  // Allow deep links such as /admin/orders?search=LP-7K4M9Q2D (dashboard, returns)
+  useEffect(() => {
+    const initialSearch = new URLSearchParams(window.location.search).get('search');
+    if (initialSearch && initialSearch.trim()) {
+      setSearch(initialSearch.trim());
+    }
+  }, []);
 
   // ── Fetch Orders from Live API ────────────────────────────────────────────
   const fetchOrders = useCallback(async (signal?: AbortSignal, silent = false) => {
@@ -236,10 +246,11 @@ export default function OrdersPage() {
 
   const exportCSV = () => {
     if (orders.length === 0) return;
-    const headers = ['Order ID', 'Date', 'Customer Name', 'Customer Email', 'Status', 'Payment Status', 'Total'];
+    const headers = ['Order Number', 'Order ID', 'Date', 'Customer Name', 'Customer Email', 'Status', 'Payment Status', 'Total'];
     const rows = orders.map(o => [
+      o.orderNumber,
       o.id,
-      `"${o.createdAt}"`,
+      `"${formatDateTime(o.createdAt, { context: 'admin' })}"`,
       `"${o.customerName}"`,
       `"${o.customerEmail}"`,
       o.status,
@@ -357,7 +368,7 @@ export default function OrdersPage() {
               type="text"
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search Order ID, Customer, or Email..."
+              placeholder="Search Order # (LP-…), Customer, or Email..."
               className="w-full pl-9 pr-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 focus:bg-white transition-all"
             />
           </div>
@@ -524,7 +535,7 @@ export default function OrdersPage() {
                     {/* Order ID */}
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-neutral-900 font-mono text-sm truncate max-w-30 sm:max-w-45">{order.id}</span>
+                        <span className="font-bold text-neutral-900 font-mono text-sm truncate max-w-30 sm:max-w-45" title={order.id}>{order.orderNumber}</span>
                         {isLate && (
                           <span title="Action Required - Late fulfillment" className="text-rose-500">
                             <i className="fi fi-rr-triangle-warning text-lg flex items-center justify-center shrink-0" />
@@ -538,7 +549,9 @@ export default function OrdersPage() {
 
                     {/* Date */}
                     <td className="px-4 py-3.5">
-                      <span className="text-sm text-neutral-600 font-medium whitespace-nowrap">{order.createdAt}</span>
+                      <span className="text-sm text-neutral-600 font-medium whitespace-nowrap">
+                        {formatDateTime(order.createdAt, { context: 'admin' })}
+                      </span>
                     </td>
 
                     {/* Customer */}
@@ -562,7 +575,7 @@ export default function OrdersPage() {
                     {/* Total */}
                     <td className="px-4 py-3.5 text-right">
                       <span className="font-bold text-neutral-900">
-                        ${Number(order.total).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        {formatUSD(order.total)}
                       </span>
                     </td>
 

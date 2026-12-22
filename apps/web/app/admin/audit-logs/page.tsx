@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import api from '../../../lib/api';
 import { getCleanErrorMessage } from '../../../lib/error-utils';
+import { formatDateTime } from '../../../lib/utils/timezone';
 
 interface AuditLog {
   id: string;
@@ -190,7 +191,7 @@ export default function AuditLogsPage() {
                        </div>
                     </td>
                     <td className="px-6 py-4 text-neutral-500 text-xs font-medium">
-                      {new Date(log.createdAt).toLocaleString()}
+                      {formatDateTime(log.createdAt, { context: 'admin', showTimezone: true })}
                     </td>
                     <td className="px-6 py-4 text-right">
                       {log.details && Object.keys(log.details).length > 0 ? (

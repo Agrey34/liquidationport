@@ -59,8 +59,7 @@ export class GuestSessionsController {
 
   @Get('cart')
   async getCart(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { sessionId } = await this.guestSessionsService.getOrCreateSession(req, res);
-    return this.guestSessionsService.getGuestCart(sessionId);
+    return this.guestSessionsService.getGuestCartForRequest(req, res);
   }
 
   @Post('cart/items')
@@ -104,8 +103,7 @@ export class GuestSessionsController {
 
   @Get('wishlist')
   async getWishlist(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const { sessionId } = await this.guestSessionsService.getOrCreateSession(req, res);
-    return this.guestSessionsService.getGuestWishlist(sessionId);
+    return this.guestSessionsService.getGuestWishlistForRequest(req, res);
   }
 
   @Post('wishlist/items/:productId')

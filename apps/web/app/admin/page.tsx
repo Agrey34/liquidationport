@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import RecentActivityWidget from './components/RecentActivityWidget';
 import { apiFetch } from '../../lib/api';
+import { formatDate } from '../../lib/utils/timezone';
 
 interface KpiItem {
   title: string;
@@ -15,6 +16,7 @@ interface KpiItem {
 
 interface RecentOrder {
   id: string;
+  orderNumber: string;
   customer: string;
   date: string;
   amount: string;
@@ -199,12 +201,12 @@ export default function AdminDashboardPage() {
                     return (
                       <tr key={order.id} className="hover:bg-neutral-50/50 transition-colors">
                         <td className="px-6 py-4 font-mono text-sm text-neutral-900 font-semibold truncate max-w-35">
-                          <Link href="/admin/orders" className="hover:underline">
-                            {order.id}
+                          <Link href={`/admin/orders?search=${encodeURIComponent(order.orderNumber)}`} className="hover:underline" title={order.id}>
+                            {order.orderNumber}
                           </Link>
                         </td>
                         <td className="px-6 py-4 text-sm font-medium text-neutral-900 capitalize">{order.customer}</td>
-                        <td className="px-6 py-4 text-sm text-neutral-500">{order.date}</td>
+                        <td className="px-6 py-4 text-sm text-neutral-500">{formatDate(order.date, { context: 'admin' })}</td>
                         <td className="px-6 py-4 text-sm font-semibold text-right text-neutral-900">{order.amount}</td>
                         <td className="px-6 py-4">
                           <div className="flex justify-center">

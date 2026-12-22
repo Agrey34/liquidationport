@@ -18,7 +18,6 @@ export class CreateOrderDto {
   @IsNotEmpty()
   items: OrderItemDto[];
 
-  // For a complete app, you would pass an addressId or the actual address details
   @IsString()
   @IsOptional()
   shippingAddressId?: string;
@@ -54,6 +53,14 @@ export class CreateOrderDto {
   @IsString()
   @IsOptional()
   shippingAddress?: string;
+
+  @IsString()
+  @IsOptional()
+  country?: string;
+
+  @IsString()
+  @IsOptional()
+  state?: string;
 
   @IsString()
   @IsOptional()

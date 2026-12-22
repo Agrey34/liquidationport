@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { ArrowLeft, Package, Truck, CheckCircle2, Printer, AlertCircle, MapPin, CreditCard, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { getCleanErrorMessage } from '@/lib/error-utils';
+import { formatDateTime } from '@/lib/utils/timezone';
+import { formatUSD } from '@/lib/utils/currency';
 
 interface OrderItem {
   id: string;
@@ -25,6 +27,14 @@ interface OrderAddress {
 
 interface OrderDetail {
   id: string;
+  orderNumber: string;
+  subtotal?: number;
+  shippingCost?: number;
+  discount?: number;
+  tax?: number;
+  taxRate?: number;
+  taxName?: string;
+  currency?: string;
   total: number;
   status: string;
   createdAt: string;
@@ -137,18 +147,16 @@ export default function CustomerOrderDetailsPage({
   }
 
   // Calculations & formatting
-  const displayId = `#LP-${order.id.slice(0, 5).toUpperCase()}`;
-  const placedDate = new Date(order.createdAt).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  const displayId = order.orderNumber;
+  const placedDate = formatDateTime(order.createdAt, { context: 'customer', showTimezone: true });
 
   const items = order.items || [];
-  const subtotal = items.reduce((acc, item) => acc + Number(item.price) * item.quantity, 0);
+  const itemsSubtotal = items.reduce((acc, item) => acc + Number(item.price) * item.quantity, 0);
+  const subtotal = order.subtotal !== undefined ? Number(order.subtotal) : itemsSubtotal;
   const total = Number(order.total);
-  const estimatedShipping = Math.max(Math.round((total - subtotal) * 0.65), 0);
-  const estimatedTax = Math.max(Number((total - subtotal - estimatedShipping).toFixed(2)), 0);
+  const shippingCost = order.shippingCost !== undefined ? Number(order.shippingCost) : 0;
+  const tax = order.tax !== undefined ? Number(order.tax) : 0;
+  const discount = order.discount !== undefined ? Number(order.discount) : 0;
 
   // Determine Stepper State
   // Steps: 1: Confirmed, 2: Processing, 3: In Transit / Shipped, 4: Delivered
@@ -217,7 +225,7 @@ export default function CustomerOrderDetailsPage({
             )}
           </div>
           <p className="text-xs sm:text-sm font-medium text-neutral-500 mt-1">
-            Placed on {placedDate} • ID: <span className="font-mono text-neutral-400">{order.id}</span>
+            Placed on {placedDate} • Reference: <span className="font-mono text-neutral-400">{order.orderNumber}</span>
           </p>
         </div>
 
@@ -424,19 +432,25 @@ export default function CustomerOrderDetailsPage({
               <div className="flex justify-between items-center text-neutral-600">
                 <span>Lots Subtotal</span>
                 <span className="font-bold text-neutral-900">
-                  ${subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  {formatUSD(subtotal)}
+                </span>
+              </div>
+              {discount > 0 && (
+                <div className="flex justify-between items-center text-emerald-700 font-medium">
+                  <span>Discount</span>
+                  <span>-{formatUSD(discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center text-neutral-600">
+                <span>Freight Shipping</span>
+                <span className="font-bold text-neutral-900">
+                  {formatUSD(shippingCost)}
                 </span>
               </div>
               <div className="flex justify-between items-center text-neutral-600">
-                <span>Estimated Freight Shipping</span>
+                <span>{order.taxName || 'Commercial Sales Tax'}</span>
                 <span className="font-bold text-neutral-900">
-                  ${estimatedShipping.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-neutral-600">
-                <span>Estimated Tax</span>
-                <span className="font-bold text-neutral-900">
-                  ${estimatedTax.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  {formatUSD(tax)}
                 </span>
               </div>
 
@@ -445,7 +459,7 @@ export default function CustomerOrderDetailsPage({
               <div className="flex justify-between items-center">
                 <span className="text-base font-black text-neutral-900">Total</span>
                 <span className="text-2xl font-black text-neutral-900">
-                  ${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                  {formatUSD(total)}
                 </span>
               </div>
             </div>

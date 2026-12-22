@@ -202,7 +202,6 @@ export class UsersService {
     // Format recent tracking record if available
     let recentTracking = null;
     if (recentOrder) {
-      const orderShortId = recentOrder.id.slice(0, 5).toUpperCase();
       const statusLabels: Record<string, string> = {
         pending: 'Payment Pending',
         paid: 'Payment Confirmed',
@@ -222,7 +221,7 @@ export class UsersService {
 
       recentTracking = {
         orderId: recentOrder.id,
-        orderNumber: `#LP-${orderShortId}`,
+        orderNumber: recentOrder.orderNumber,
         status: recentOrder.status,
         statusDisplay: statusLabels[recentOrder.status] || 'Processing at Facility',
         estimatedDelivery: formattedDelivery,

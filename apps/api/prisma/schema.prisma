@@ -20,6 +20,7 @@ model User {
   buyerType      String?         @default("Retail Buyer") @map("buyer_type")
   companyName    String?         @map("company_name")
   phone          String?
+  timezone       String?         @default("UTC")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @default(now()) @map("updated_at")
   deletedAt      DateTime?       @map("deleted_at")
@@ -38,6 +39,7 @@ model Admin {
   id        String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   email     String     @unique
   role      String     @default("admin")
+  timezone  String?    @default("UTC")
   createdAt DateTime   @default(now()) @map("created_at")
 
   @@map("admins")
@@ -105,6 +107,7 @@ model Product {
   @@index([deletedAt, categoryId])
   @@index([deletedAt, price])
   @@index([deletedAt, status])
+  @@index([deletedAt, status, createdAt(sort: Desc)])
   @@index([name(ops: raw("gin_trgm_ops")), description(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("products")
 }
@@ -140,6 +143,7 @@ model ProductVariant {
   inventoryMovements InventoryMovement[]
 
   @@index([productId])
+  @@index([productId, createdAt])
   @@map("product_variants")
 }
 
@@ -152,6 +156,7 @@ model ProductMedia {
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
+  @@index([productId, position])
   @@map("product_media")
 }
 
@@ -197,6 +202,8 @@ model CartItem {
 
 model Order {
   id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  /// Customer-facing reference (e.g. LP-7K4M9Q2D). Generated server-side, immutable, unique.
+  orderNumber        String               @unique @map("order_number")
   userId             String?              @map("user_id") @db.Uuid
   subtotal           Decimal?             @db.Decimal(10, 2)
   discount           Decimal?             @default(0) @db.Decimal(10, 2)
@@ -211,11 +218,14 @@ model Order {
   company            String?              @map("company")
   shippingAddress    String?              @map("shipping_address")
   deliveryNotes      String?              @map("delivery_notes")
+  tax                Decimal              @default(0) @db.Decimal(10, 2)
+  taxRate            Decimal?             @default(0) @map("tax_rate") @db.Decimal(5, 4)
+  taxName            String?              @default("Commercial Sales Tax") @map("tax_name")
   total              Decimal              @db.Decimal(10, 2)
   status             OrderStatus          @default(pending)
-  currency      String?              @default("USD")
-  createdAt     DateTime             @default(now()) @map("created_at")
-  updatedAt     DateTime             @default(now()) @map("updated_at")
+  currency           String?              @default("USD")
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime             @default(now()) @map("updated_at") @db.Timestamptz()
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
   user          User?                @relation(fields: [userId], references: [id])
@@ -558,6 +568,7 @@ model GuestCartItem {
 
   @@unique([guestCartId, variantId])
   @@index([guestCartId])
+  @@index([guestCartId, addedAt])
   @@index([variantId])
   @@map("guest_cart_items")
 }
@@ -582,6 +593,7 @@ model GuestWishlistItem {
 
   @@unique([guestWishlistId, productId])
   @@index([guestWishlistId])
+  @@index([guestWishlistId, addedAt])
   @@index([productId])
   @@map("guest_wishlist_items")
 }

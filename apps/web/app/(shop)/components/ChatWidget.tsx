@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { MessageSquare, X, Send, UserCheck, Mail } from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
+import { createClient } from '../../../lib/supabase/client';
+import { isAdminUser } from '../../../lib/auth/admin-check';
 
 type ChatSender = 'bot' | 'user' | 'admin';
 
@@ -30,6 +32,7 @@ interface CustomerChatSession {
 
 const SESSION_ID_STORAGE_KEY = 'lp_chat_session_id_v1';
 const CHAT_CACHE_STORAGE_KEY = 'lp_chat_cached_state_v1';
+const CHAT_HAS_CONVERSATION_KEY = 'lp_chat_has_conversation_v1';
 
 const DEFAULT_WELCOME_MESSAGE: ChatMessage = {
   id: 'welcome-msg',
@@ -39,13 +42,24 @@ const DEFAULT_WELCOME_MESSAGE: ChatMessage = {
   createdAt: new Date().toISOString(),
 };
 
-function getOrCreateSessionId(): string {
+function readExistingSessionId(): string {
   if (typeof window === 'undefined') return '';
   try {
     const existing = window.localStorage.getItem(SESSION_ID_STORAGE_KEY);
     if (existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing)) {
       return existing;
     }
+  } catch {
+    // Ignore storage read errors
+  }
+  return '';
+}
+
+function getOrCreateSessionId(): string {
+  if (typeof window === 'undefined') return '';
+  const existing = readExistingSessionId();
+  if (existing) return existing;
+  try {
     const generated =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID().replace(/-/g, '')
@@ -81,6 +95,7 @@ export default function ChatWidget() {
   const sessionIdRef = useRef<string>('');
   const updatedAtRef = useRef<string>('');
   const clearedAtRef = useRef<string | null>(null);
+  const didInitialSyncRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -111,10 +126,12 @@ export default function ChatWidget() {
     }
   }, []);
 
-  // 1. Instant 0ms hydration from localStorage on mount
+  // 1. Instant 0ms hydration from localStorage on mount (do not mint a session ID until needed)
   useEffect(() => {
-    const sid = getOrCreateSessionId();
-    sessionIdRef.current = sid;
+    const existingSid = readExistingSessionId();
+    if (existingSid) {
+      sessionIdRef.current = existingSid;
+    }
 
     if (typeof window !== 'undefined') {
       try {
@@ -201,6 +218,14 @@ export default function ChatWidget() {
           setCustomerName(data.customerName);
         }
 
+    if (data.messages && data.messages.some((m) => m.sender === 'user' || m.sender === 'admin')) {
+          try {
+            window.localStorage.setItem(CHAT_HAS_CONVERSATION_KEY, '1');
+          } catch {
+            // Ignore storage errors
+          }
+        }
+
         if (isOpen || options?.markRead) {
           setUnreadCount(0);
         } else if (typeof data.unreadByCustomer === 'number') {
@@ -213,9 +238,44 @@ export default function ChatWidget() {
     [isOpen, persistLocalCache],
   );
 
-  // Initial full sync on mount to detect any admin replies or admin clears
+  // Initial sync on mount only if visitor already has a chat conversation or an active buyer session
   useEffect(() => {
-    void syncSession({ forceFull: true });
+    if (didInitialSyncRef.current) return;
+    didInitialSyncRef.current = true;
+
+    void (async () => {
+      let hasPriorConversation = false;
+      try {
+        if (window.localStorage.getItem(CHAT_HAS_CONVERSATION_KEY) === '1') {
+          hasPriorConversation = true;
+        } else {
+          const cachedRaw = window.localStorage.getItem(CHAT_CACHE_STORAGE_KEY);
+          if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw) as { messages?: ChatMessage[] };
+            hasPriorConversation =
+              Array.isArray(cached.messages) &&
+              cached.messages.some((m) => m.sender === 'user' || m.sender === 'admin');
+          }
+        }
+      } catch {
+        hasPriorConversation = false;
+      }
+
+      if (hasPriorConversation) {
+        await syncSession({ forceFull: true });
+        return;
+      }
+
+      // Check local Supabase buyer session (no network call) so signed-in buyers see unread admin replies
+      try {
+        const session = (await createClient().auth.getSession()).data.session;
+        if (session?.user && !isAdminUser(session.user)) {
+          await syncSession({ forceFull: true });
+        }
+      } catch {
+        // Anonymous visitor without chat history — skip initial /chat/session request
+      }
+    })();
   }, [syncSession]);
 
   // Visibility-aware fast polling
@@ -281,6 +341,11 @@ export default function ChatWidget() {
     setMessages(optimisticList);
     setInputValue('');
     setIsSending(true);
+    try {
+      window.localStorage.setItem(CHAT_HAS_CONVERSATION_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
     persistLocalCache(optimisticList, nowIso, clearedAtRef.current, customerName, customerEmail);
 
     try {

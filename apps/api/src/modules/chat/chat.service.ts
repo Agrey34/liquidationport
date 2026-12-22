@@ -82,6 +82,8 @@ const AUTO_ACK_TEXT =
   'Thanks for reaching out! Your message has been received by our liquidation support desk. An administrator will reply here shortly.';
 const SESSION_ID_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_MESSAGES_PER_THREAD = 500;
+const MISSING_THREAD_TTL_MS = 60_000;
+const MAX_MISSING_THREADS = 500;
 
 @Injectable()
 export class ChatService {
@@ -92,6 +94,7 @@ export class ChatService {
    * while writes always persist durably to PostgreSQL (`settings` table) first.
    */
   private readonly memoryThreads = new Map<string, ChatThreadRecord>();
+  private readonly missingThreads = new Map<string, number>();
   private allThreadsHydrated = false;
 
   constructor(
@@ -225,16 +228,32 @@ export class ChatService {
       return cached;
     }
 
+    const missingUntil = this.missingThreads.get(threadId);
+    if (missingUntil !== undefined) {
+      if (missingUntil > Date.now()) {
+        return null;
+      }
+      this.missingThreads.delete(threadId);
+    }
+
     const key = this.buildSettingKey(threadId);
     try {
       const setting = await this.prisma.setting.findUnique({
         where: { key },
       });
       if (!setting || !setting.value) {
+        if (this.missingThreads.size >= MAX_MISSING_THREADS) {
+          const oldestKey = this.missingThreads.keys().next().value;
+          if (oldestKey !== undefined) {
+            this.missingThreads.delete(oldestKey);
+          }
+        }
+        this.missingThreads.set(threadId, Date.now() + MISSING_THREAD_TTL_MS);
         return null;
       }
       const parsed = this.parseThreadRecord(setting.value);
       if (parsed) {
+        this.missingThreads.delete(threadId);
         this.memoryThreads.set(threadId, parsed);
       }
       return parsed;
@@ -256,6 +275,7 @@ export class ChatService {
       create: { key, value: serialized },
     });
 
+    this.missingThreads.delete(thread.id);
     this.memoryThreads.set(thread.id, thread);
     if (this.cacheService) {
       await this.cacheService.set(key, thread, { ttlSeconds: 3600 });
@@ -299,26 +319,38 @@ export class ChatService {
     markRead?: boolean;
   }): Promise<CustomerChatSessionResponse> {
     const threadId = this.normalizeThreadId(params.userId, params.sessionId);
-    let thread = await this.loadThreadFromDb(threadId);
+    const guestThreadId =
+      params.userId && params.sessionId
+        ? this.normalizeThreadId(null, params.sessionId)
+        : null;
+
+    // Fetch user thread (and optional guest thread for login adoption) in parallel
+    const shouldCheckGuestThread = Boolean(guestThreadId && guestThreadId !== threadId);
+    const [loadedUserThread, loadedGuestThread] = await Promise.all([
+      this.loadThreadFromDb(threadId),
+      shouldCheckGuestThread && guestThreadId
+        ? this.loadThreadFromDb(guestThreadId)
+        : Promise.resolve(null),
+    ]);
+    let thread = loadedUserThread;
 
     // If user just logged in and had a guest thread with messages, adopt it if user thread doesn't exist yet
-    if (!thread && params.userId && params.sessionId) {
-      const guestThreadId = this.normalizeThreadId(null, params.sessionId);
-      if (guestThreadId !== threadId) {
-        const guestThread = await this.loadThreadFromDb(guestThreadId);
-        if (guestThread && guestThread.messages.some((m) => m.sender === 'user')) {
-          const buyerInfo = await this.resolveBuyerIdentity(params.userId, params.userEmail);
-          thread = {
-            ...guestThread,
-            id: threadId,
-            userId: params.userId,
-            customerName: buyerInfo.name || guestThread.customerName,
-            customerEmail: buyerInfo.email || guestThread.customerEmail,
-            updatedAt: new Date().toISOString(),
-          };
-          await this.saveThreadToDb(thread);
-        }
-      }
+    if (
+      !thread &&
+      params.userId &&
+      loadedGuestThread &&
+      loadedGuestThread.messages.some((m) => m.sender === 'user')
+    ) {
+      const buyerInfo = await this.resolveBuyerIdentity(params.userId, params.userEmail);
+      thread = {
+        ...loadedGuestThread,
+        id: threadId,
+        userId: params.userId,
+        customerName: buyerInfo.name || loadedGuestThread.customerName,
+        customerEmail: buyerInfo.email || loadedGuestThread.customerEmail,
+        updatedAt: new Date().toISOString(),
+      };
+      await this.saveThreadToDb(thread);
     }
 
     if (!thread) {

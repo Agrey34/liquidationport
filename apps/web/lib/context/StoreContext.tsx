@@ -118,6 +118,36 @@ type DbWishlistResponse = DbWishlistItem[] | { items?: DbWishlistItem[] };
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
+const GUEST_CART_HINT_KEY = 'lp_has_guest_cart';
+const GUEST_WISHLIST_HINT_KEY = 'lp_has_guest_wishlist';
+const GUEST_SESSION_HINT_COOKIE = 'gst_active';
+
+function hasGuestHintCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return new RegExp(`(?:^|;\\s*)${GUEST_SESSION_HINT_COOKIE}=1(?:;|$)`).test(document.cookie);
+}
+
+function setGuestHint(key: string, hasItems: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, hasItems ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function shouldFetchGuestStore(key: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const flag = window.localStorage.getItem(key);
+    if (flag === '1') return true;
+    if (flag === '0') return false;
+  } catch {
+    // Fall back to hint cookie check
+  }
+  return hasGuestHintCookie();
+}
+
 const mapCart = (cart: DbCart | DbCartItem[] | null | undefined): CartItem[] => {
   if (!cart) return [];
   const items = Array.isArray(cart) ? cart : (cart.items ?? []);
@@ -227,16 +257,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshCart = useCallback(async () => {
+  const refreshCart = useCallback(async (knownSession?: Awaited<ReturnType<typeof getSession>>) => {
     if (cartFetchRef.current) return cartFetchRef.current;
 
     const request = (async () => {
       try {
-        const session = await getSession();
+        const session = knownSession !== undefined ? knownSession : await getSession();
         const endpoint = session ? '/carts' : '/guest/cart';
         const res = await apiFetch<DbCart>(endpoint);
         if (res?.data) {
-          setCart(mapCart(res.data));
+          const mapped = mapCart(res.data);
+          setCart(mapped);
+          if (!session) {
+            setGuestHint(GUEST_CART_HINT_KEY, mapped.length > 0);
+          }
         }
       } catch (err: unknown) {
         console.warn('[StoreContext] refreshCart failed:', err);
@@ -251,16 +285,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [getSession]);
 
-  const refreshWishlist = useCallback(async () => {
+  const refreshWishlist = useCallback(async (knownSession?: Awaited<ReturnType<typeof getSession>>) => {
     if (wishlistFetchRef.current) return wishlistFetchRef.current;
 
     const request = (async () => {
       try {
-        const session = await getSession();
+        const session = knownSession !== undefined ? knownSession : await getSession();
         const endpoint = session ? '/carts/wishlist' : '/guest/wishlist';
         const res = await apiFetch<DbWishlistResponse>(endpoint);
         if (res?.data) {
-          setWishlist(mapWishlist(res.data));
+          const mapped = mapWishlist(res.data);
+          setWishlist(mapped);
+          if (!session) {
+            setGuestHint(GUEST_WISHLIST_HINT_KEY, mapped.length > 0);
+          }
         }
       } catch (err: unknown) {
         console.warn('[StoreContext] refreshWishlist failed:', err);
@@ -275,7 +313,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [getSession]);
 
-  // Initial load: fetch server-backed state sequentially to avoid connection bursts
+  // Initial load: skip guest fetches entirely if no guest cart/wishlist session exists yet
   useEffect(() => {
     // Purge legacy localStorage cart/wishlist to prevent stale data contamination
     try {
@@ -284,10 +322,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {}
 
     void (async () => {
-      await refreshCart();
-      await refreshWishlist();
+      const session = await getSession();
+      if (session) {
+        await Promise.all([refreshCart(session), refreshWishlist(session)]);
+        return;
+      }
+
+      const tasks: Promise<void>[] = [];
+      if (shouldFetchGuestStore(GUEST_CART_HINT_KEY)) {
+        tasks.push(refreshCart(null));
+      }
+      if (shouldFetchGuestStore(GUEST_WISHLIST_HINT_KEY)) {
+        tasks.push(refreshWishlist(null));
+      }
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+      }
     })();
-  }, [refreshCart, refreshWishlist]);
+  }, [getSession, refreshCart, refreshWishlist]);
 
   const addToCart = useCallback(
     async (item: Omit<CartItem, 'qty'> & { qty?: number }, addedQty = 1) => {
@@ -318,7 +370,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ variantId: itemId, quantity }),
         });
         if (res?.data?.items) {
-          setCart(mapCart(res.data));
+          const mapped = mapCart(res.data);
+          setCart(mapped);
+          if (!session) {
+            setGuestHint(GUEST_CART_HINT_KEY, mapped.length > 0);
+          }
         }
       } catch (err: unknown) {
         await refreshCart();
@@ -342,7 +398,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? `/carts/items/${item.cartItemId}`
             : `/guest/cart/items/${item.cartItemId}`;
           const res = await apiFetch<DbCart>(endpoint, { method: 'DELETE' });
-          if (res?.data?.items) setCart(mapCart(res.data));
+          if (res?.data?.items) {
+            const mapped = mapCart(res.data);
+            setCart(mapped);
+            if (!session) {
+              setGuestHint(GUEST_CART_HINT_KEY, mapped.length > 0);
+            }
+          }
         } catch {
           await refreshCart();
         }
@@ -372,7 +434,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? { method: 'DELETE' }
               : { method: 'PATCH', body: JSON.stringify({ quantity: qty }) },
           );
-          if (res?.data?.items) setCart(mapCart(res.data));
+          if (res?.data?.items) {
+            const mapped = mapCart(res.data);
+            setCart(mapped);
+            if (!session) {
+              setGuestHint(GUEST_CART_HINT_KEY, mapped.length > 0);
+            }
+          }
         } catch {
           await refreshCart();
         }
@@ -401,8 +469,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               : [],
           ),
         );
+        setGuestHint(GUEST_CART_HINT_KEY, false);
       }
-      await refreshCart();
+      await refreshCart(session);
     } catch {
       await refreshCart();
     }
@@ -421,8 +490,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const endpoint = session
           ? `/carts/wishlist/items/${productId}`
           : `/guest/wishlist/items/${productId}`;
-        await apiFetch(endpoint, { method: 'POST' });
-        await refreshWishlist();
+        const res = await apiFetch<DbWishlistResponse>(endpoint, { method: 'POST' });
+        if (!session && res?.data && !Array.isArray(res.data) && Array.isArray(res.data.items)) {
+          const mapped = mapWishlist(res.data);
+          setWishlist(mapped);
+          setGuestHint(GUEST_WISHLIST_HINT_KEY, mapped.length > 0);
+        } else {
+          await refreshWishlist(session);
+        }
       } catch {
         await refreshWishlist();
       }
@@ -438,8 +513,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const endpoint = session
           ? `/carts/wishlist/items/${id}`
           : `/guest/wishlist/items/${id}`;
-        await apiFetch(endpoint, { method: 'DELETE' });
-        await refreshWishlist();
+        const res = await apiFetch<DbWishlistResponse>(endpoint, { method: 'DELETE' });
+        if (!session && res?.data && !Array.isArray(res.data) && Array.isArray(res.data.items)) {
+          const mapped = mapWishlist(res.data);
+          setWishlist(mapped);
+          setGuestHint(GUEST_WISHLIST_HINT_KEY, mapped.length > 0);
+        } else {
+          await refreshWishlist(session);
+        }
       } catch {
         await refreshWishlist();
       }
@@ -463,6 +544,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setWishlist([]);
     setIsCartOpen(false);
     setIsWishlistOpen(false);
+    setGuestHint(GUEST_CART_HINT_KEY, false);
+    setGuestHint(GUEST_WISHLIST_HINT_KEY, false);
   }, []);
 
   return (

@@ -105,12 +105,11 @@ export class ProductsService {
         if (sortBy === SortByEnum.PRICE_DESC) orderBy = { price: 'desc' };
         if (sortBy === SortByEnum.CREATED_AT) orderBy = { createdAt: 'desc' };
 
-        // Selective projection to eliminate bloated manifest JSON, tags overhead, and admin fields
+        // Lean projection: only fields required by catalog cards, admin table, and sitemap
         const selectFields: Prisma.ProductSelect = {
           id: true,
           name: true,
           slug: true,
-          description: true,
           price: true,
           comparePrice: true,
           stock: true,
@@ -118,9 +117,6 @@ export class ProductsService {
           status: true,
           sku: true,
           liquidatorName: true,
-          liquidatorLogo: true,
-          ratingAvg: true,
-          ratingCount: true,
           createdAt: true,
           updatedAt: true,
           category: {
@@ -128,22 +124,16 @@ export class ProductsService {
           },
           variants: {
             select: {
-              id: true,
-              name: true,
               sku: true,
-              price: true,
               stock: true,
-              condition: true,
-              upc: true,
               msrp: true,
-              manufacturer: true,
             },
             take: 5,
           },
           media: {
-            select: { id: true, url: true, altText: true, position: true },
+            select: { url: true },
             orderBy: { position: 'asc' },
-            take: 3,
+            take: 1,
           },
         };
 

@@ -53,7 +53,10 @@ export interface OrderActivity {
 }
 
 export interface AppOrder {
+  /** Internal UUID — used for all admin API routes. */
   id: string;
+  /** Customer-facing short reference, e.g. LP-7K4M9Q2D. */
+  orderNumber: string;
   customerName: string;
   customerEmail: string;
   customerPhone?: string;

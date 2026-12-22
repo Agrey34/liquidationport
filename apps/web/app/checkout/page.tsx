@@ -30,6 +30,7 @@ import { isAdminUser } from '../../lib/auth/admin-check';
 import { apiFetch } from '../../lib/api';
 import { toast } from '../../lib/toast';
 import { getCleanErrorMessage } from '../../lib/error-utils';
+import { computeFrontendTax } from '../../lib/utils/tax';
 
 export type PaymentMethodId =
   | 'wire_bank_transfer'
@@ -488,9 +489,17 @@ export default function CheckoutPage() {
     return 0;
   }, [appliedPromo, subtotal, activeShippingMethod.price]);
 
-  const taxableAmount = Math.max(0, subtotal - discountAmount);
-  const taxes = taxableAmount * 0.0825; // 8.25% commercial sales tax
-  const total = taxableAmount + (activeStep >= 2 ? shippingCost : 0) + taxes;
+  const { taxableAmount, totalTax: taxes, taxName } = useMemo(() => {
+    return computeFrontendTax({
+      subtotal,
+      discount: discountAmount,
+      shippingCost: activeStep >= 2 ? shippingCost : 0,
+      country: formData.country,
+      state: formData.state,
+    });
+  }, [subtotal, discountAmount, shippingCost, activeStep, formData.country, formData.state]);
+
+  const total = Math.round((taxableAmount + (activeStep >= 2 ? shippingCost : 0) + taxes) * 100) / 100;
 
   // ── Field Validation ────────────────────────────────────────────────────────
   const validateField = (
@@ -739,6 +748,8 @@ export default function CheckoutPage() {
       customerPhone: formData.phone?.trim() || undefined,
       company: formData.company?.trim() || undefined,
       shippingAddress: fullShippingAddress,
+      country: formData.country.trim(),
+      state: formData.state?.trim() || undefined,
       deliveryNotes: formData.deliveryNotes?.trim() || undefined,
     };
 
@@ -798,6 +809,7 @@ export default function CheckoutPage() {
       const orderData = {
         orderId: persistedOrderId,
         rawOrderId: persistedOrderId,
+        orderNumber: createdOrder.orderNumber,
         email: formData.email,
         recipientName: `${formData.firstName} ${formData.lastName}`.trim(),
         company: formData.company || undefined,
@@ -808,6 +820,8 @@ export default function CheckoutPage() {
         subtotal,
         discount: discountAmount,
         tax: taxes,
+        taxName,
+        currency: 'USD',
         total: createdOrder.total ? Number(createdOrder.total) : total,
         items: cart,
         paymentMethod: activePaymentOption.name,
@@ -1848,8 +1862,8 @@ export default function CheckoutPage() {
 
             <div className="flex justify-between items-center text-neutral-600 pb-2">
               <span className="flex items-center gap-1">
-                Estimated taxes (8.25%){' '}
-                <span title="Commercial wholesale freight tax" className="inline-flex cursor-help">
+                {taxName || 'Commercial Sales Tax'}{' '}
+                <span title="Destination wholesale freight & commercial tax" className="inline-flex cursor-help">
                   <HelpCircle className="w-3.5 h-3.5 text-neutral-400" />
                 </span>
               </span>
