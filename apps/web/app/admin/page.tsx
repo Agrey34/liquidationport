@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import RecentActivityWidget from './components/RecentActivityWidget';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/utils/timezone';
 
 interface KpiItem {
@@ -32,26 +32,34 @@ export default function AdminDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const authFailedRef = useRef<boolean>(false);
 
-  const fetchDashboardData = async (silent = false) => {
+  const fetchDashboardData = useCallback(async (silent = false) => {
+    if (authFailedRef.current) return;
     try {
       if (!silent) setLoading(true);
       setError(null);
       const res = await apiFetch<DashboardData>('/admins/dashboard-stats');
       setData(res.data);
     } catch (err: unknown) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        authFailedRef.current = true;
+        window.location.href = '/admin-login?message=Session%20expired';
+        return;
+      }
       console.error('Failed to load dashboard data:', err);
       const msg = err instanceof Error ? err.message : 'Unable to connect to live dashboard data.';
       if (!silent) setError(msg);
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && !authFailedRef.current) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void fetchDashboardData();
 
     const onFocusOrVisible = () => {
+      if (authFailedRef.current) return;
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void fetchDashboardData(true);
       }
@@ -59,14 +67,20 @@ export default function AdminDashboardPage() {
 
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
-    const interval = setInterval(onFocusOrVisible, 15000);
+    const interval = setInterval(() => {
+      if (authFailedRef.current) {
+        clearInterval(interval);
+        return;
+      }
+      onFocusOrVisible();
+    }, 15000);
 
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       clearInterval(interval);
     };
-  }, []);
+  }, [fetchDashboardData]);
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">

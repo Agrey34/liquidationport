@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import api from '../../../lib/api';
+import api, { ApiError } from '../../../lib/api';
 import { createAdminClient } from '../../../lib/supabase/admin-client';
 import { getCleanErrorMessage } from '../../../lib/error-utils';
 
@@ -24,8 +24,8 @@ interface AppUser {
   email: string;
   phone: string;
   location: string;
-  role: UserRole;
-  status: UserStatus;
+  role: string;
+  status: string;
   joinedAt: string;
   lastSeen: string;
   orderCount: number;
@@ -58,10 +58,46 @@ const statusConfig: Record<UserStatus, { label: string; color: string; dot: stri
   banned:    { label: 'Banned',    color: 'bg-rose-100 text-rose-700',      dot: 'bg-rose-500',    icon: 'fi fi-rr-cross-circle' },
 };
 
+function normalizeEnumKey(value: string | null | undefined): string {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function formatFallbackLabel(value: string): string {
+  if (!value) return 'Unknown';
+  return value
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function getRoleConfig(role: string | null | undefined) {
+  const key = normalizeEnumKey(role);
+  if (Object.prototype.hasOwnProperty.call(roleConfig, key)) {
+    return roleConfig[key as UserRole];
+  }
+  return {
+    label: formatFallbackLabel(key),
+    color: 'bg-neutral-100 text-neutral-700',
+    icon: 'fi fi-rr-user',
+  };
+}
+
+function getStatusConfig(status: string | null | undefined) {
+  const key = normalizeEnumKey(status);
+  if (Object.prototype.hasOwnProperty.call(statusConfig, key)) {
+    return statusConfig[key as UserStatus];
+  }
+  return {
+    label: formatFallbackLabel(key),
+    color: 'bg-neutral-100 text-neutral-700',
+    dot: 'bg-neutral-400',
+    icon: 'fi fi-rr-info',
+  };
+}
+
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function RoleBadge({ role }: { role: UserRole }) {
-  const { label, color, icon } = roleConfig[role];
+function RoleBadge({ role }: { role?: string | null }) {
+  const { label, color, icon } = getRoleConfig(role);
   return (
     <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${color}`}>
       <i className={`${icon} w-3 h-3 flex items-center justify-center`} />
@@ -70,8 +106,8 @@ function RoleBadge({ role }: { role: UserRole }) {
   );
 }
 
-function StatusBadge({ status }: { status: UserStatus }) {
-  const { label, color, dot } = statusConfig[status];
+function StatusBadge({ status }: { status?: string | null }) {
+  const { label, color, dot } = getStatusConfig(status);
   return (
     <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${color}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
@@ -153,7 +189,7 @@ function RowMenu({
             )}
 
             <div className="my-1 border-t border-neutral-100" />
-            {user.status === 'active' ? (
+            {normalizeEnumKey(user.status) === 'active' ? (
               <button onClick={() => wrap(onSuspend)} className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-amber-600 hover:bg-amber-50 transition-colors">
                 <i className="fi fi-rr-delete-user text-base flex items-center justify-center shrink-0" /> Suspend User
               </button>
@@ -344,7 +380,7 @@ function UserDrawer({ user, onClose, onStatusChange }: {
 
         {/* Drawer Footer Actions */}
         <div className="px-6 py-4 border-t border-neutral-200 flex gap-3 shrink-0">
-          {user.status === 'active' ? (
+          {normalizeEnumKey(user.status) === 'active' ? (
             <button
               onClick={() => onStatusChange(user.id, 'suspended')}
               className="flex-1 py-2.5 bg-amber-50 text-amber-700 rounded-xl text-sm font-bold border border-amber-200 hover:bg-amber-100 transition-colors flex items-center justify-center gap-2"
@@ -390,12 +426,21 @@ export default function UsersPage() {
   const fetchUsers = useCallback(async () => {
     try {
       const data = await api.get<AppUser[]>('/users');
-      setUsers(data || []);
+      const normalized = (Array.isArray(data) ? data : []).map((u) => ({
+        ...u,
+        role: normalizeEnumKey(u.role),
+        status: normalizeEnumKey(u.status),
+      }));
+      setUsers(normalized);
       setDrawerUser(prev => {
         if (!prev) return null;
-        return data.find(u => u.id === prev.id) ?? prev;
+        return normalized.find(u => u.id === prev.id) ?? prev;
       });
-    } catch (err) {
+    } catch (err: unknown) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        window.location.href = '/admin-login?message=Session%20expired';
+        return;
+      }
       setError(getCleanErrorMessage(err, 'Unable to load users. Please try again shortly.'));
     } finally {
       setLoading(false);
